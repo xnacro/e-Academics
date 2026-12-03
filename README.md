@@ -6,9 +6,10 @@ Initial repository structure for the e-Academics project.
 
 ```text
 .
-├── client/                 # Frontend application
-└── server/                 # Backend application
-    ├── controllers/        # Request handlers
-    ├── repository/         # Data access layer
-    └── services/           # Business logic
+├── client/                                         # Frontend application
+└── server/                                         # Spring Boot backend (Java 21, Maven)
+    └── src/main/java/com/eacademics/server/
+        ├── controllers/                            # REST request handlers
+        ├── repository/                             # Data access layer (JPA & JDBC)
+        └── services/                               # Business logic
 ```
