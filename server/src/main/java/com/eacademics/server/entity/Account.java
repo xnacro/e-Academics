@@ -1,0 +1,109 @@
+package com.eacademics.server.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.Generated;
+import org.hibernate.generator.EventType;
+
+@Entity
+@Table(schema = "users", name = "accounts")
+@DynamicUpdate
+public class Account {
+
+    public enum Status {
+        ACTIVE, SUSPENDED, DEACTIVATED
+    }
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private UUID id;
+
+    @Column(name = "primary_email", length = 320)
+    private String primaryEmail;
+
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified;
+
+    @Column(length = 30)
+    private String username;
+
+    @Column(name = "display_name", length = 150)
+    private String displayName;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_status", nullable = false, length = 20)
+    private Status accountStatus = Status.ACTIVE;
+
+    // PostgreSQL supplies both timestamps on insert and updates updated_at via a trigger.
+    @Generated(event = EventType.INSERT)
+    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    private Instant createdAt;
+
+    @Generated(event = {EventType.INSERT, EventType.UPDATE})
+    @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
+    private Instant updatedAt;
+
+    @Column(name = "last_login_at")
+    private Instant lastLoginAt;
+
+    @Column(name = "deactivated_at")
+    private Instant deactivatedAt;
+
+    protected Account() {
+        // JPA uses this constructor when loading a row.
+    }
+
+    public Account(String primaryEmail, String displayName) {
+        this.primaryEmail = primaryEmail;
+        this.displayName = displayName;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public String getPrimaryEmail() {
+        return primaryEmail;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public String getUsername() {
+        return username;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public Status getAccountStatus() {
+        return accountStatus;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public Instant getLastLoginAt() {
+        return lastLoginAt;
+    }
+
+    public Instant getDeactivatedAt() {
+        return deactivatedAt;
+    }
+}
