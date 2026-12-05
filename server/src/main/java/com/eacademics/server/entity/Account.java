@@ -71,6 +71,16 @@ public class Account {
         return id;
     }
 
+    public static Account fromGoogle(String email, boolean verified, String displayName) {
+        Account account = new Account(email, displayName);
+        account.emailVerified = email != null && verified;
+        return account;
+    }
+
+    public void recordLogin(Instant time) {
+        lastLoginAt = java.util.Objects.requireNonNull(time, "time");
+    }
+
     public String getPrimaryEmail() {
         return primaryEmail;
     }
