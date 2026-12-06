@@ -2,6 +2,8 @@ package com.eacademics.server.config;
 
 import com.eacademics.server.security.GoogleLoginHandoff;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,6 +18,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration
 @Profile("google")
 public class GoogleLoginConfig {
+    private static final Logger log = LoggerFactory.getLogger(GoogleLoginConfig.class);
+
     @Bean
     @Order(1)
     SecurityFilterChain googleLoginChain(HttpSecurity http, GoogleLoginHandoff handoff,
@@ -37,7 +41,10 @@ public class GoogleLoginConfig {
                 .oauth2Login(login -> login
                         .authorizedClientRepository(new HttpSessionOAuth2AuthorizedClientRepository())
                         .successHandler(handoff)
-                        .failureHandler((request, response, failure) -> response.sendRedirect(allowedOrigin)))
+                        .failureHandler((request, response, failure) -> {
+                            log.warn("Google OAuth login failed: {}", failure.getMessage(), failure);
+                            response.sendRedirect(allowedOrigin);
+                        }))
                 .build();
     }
 }

@@ -14,9 +14,9 @@ export function SessionPage({ session, onRetryProfile, onDismiss }) {
       <button className="action primary" onClick={onRetryProfile}>Try again</button>
       <button className="text-action" onClick={onDismiss}>Back to login</button>
     </>}
-    {status === 'retry' && <>
+    {(status === 'retry' || status === 'oauth-error') && <>
       <h2>Sign-in incomplete</h2>
-      <p>We couldn’t finish this sign-in. Try again with Google.</p>
+      <p>{status === 'oauth-error' ? 'Google authorization did not finish. Start a new sign-in to continue.' : 'Your sign-in session is unavailable. Start a new Google sign-in.'}</p>
       <GoogleButton intent={intent}/>
       <button className="text-action" onClick={onDismiss}>Back to login</button>
     </>}

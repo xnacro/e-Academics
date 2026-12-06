@@ -19,7 +19,7 @@
 .reveal[data-open=true] { grid-template-rows: 1fr; opacity: 1; }
 .reveal > div { overflow: hidden; min-height: 0; }
 .email-form { padding: 4px; text-align: right; }
-.field { display: flex; align-items: center; gap: 10px; color: #54637a; background: white; border: 1px solid #cdd7e5; border-radius: 14px; padding-inline: 14px 6px; transition: border-color 180ms, box-shadow 180ms; }
+.field { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; color: #54637a; background: white; border: 1px solid #cdd7e5; border-radius: 14px; padding-inline: 14px 6px; transition: border-color 180ms, box-shadow 180ms; }
 .field + .field { margin-top: 9px; }
 .field:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px #0864cf17; }
 .field input { border: 0; outline: 0; background: transparent; min-width: 0; flex: 1; min-height: 46px; color: #152035; font-size: 15.5px; }
@@ -52,22 +52,23 @@
 .progress li[data-state=done] span { background: var(--blue); color: white; }
 .progress span .icon { width: 15px; height: 15px; stroke-width: 2.6; }
 
+.signup { width: 100%; min-width: 0; }
 .signup .screen { animation: signup-arrive 360ms var(--ease) both; }
 @keyframes signup-arrive {
   from { opacity: 0; transform: translate3d(8px, 6px, 0) scale(.99); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
-.signup-form { display: grid; gap: 13px; text-align: left; }
+.signup-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; text-align: left; min-width: 0; }
 .step-head h2 { margin: 0 0 4px; font-size: clamp(24px, 2.8vw, 31px); letter-spacing: -.04em; line-height: 1.15; }
 .step-head p { margin: 0; font-size: 14.5px; color: #526179; line-height: 1.45; }
 .google-signup-box { display: grid; gap: 7px; }
-.signup-email-form { display: grid; gap: 12px; }
+.signup-email-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .center-help { text-align: center; }
 
-.form-label { display: grid; gap: 6px; font-size: 13.5px; font-weight: 650; color: #1d2a42; }
-.form-label label, .form-label > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.req, .opt { font-style: normal; font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px; }
+.form-label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; font-size: 13.5px; font-weight: 650; color: #1d2a42; }
+.form-label label, .form-label > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.req, .opt { font-style: normal; font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px; flex-shrink: 0; }
 .req { color: #0955b4; background: #e6f0ff; }
 .opt { color: #5a6980; background: #eaf0f7; }
 .field-help { color: #5c6b82; font-size: 12.5px; font-weight: 450; line-height: 1.4; }
@@ -80,8 +81,10 @@
 .select-box, .solo-input, .phone-code, .custom-code {
   font: inherit; font-size: 15.5px; color: #152035; background: white;
   border: 1px solid #cdd7e5; border-radius: 14px; min-height: 46px; padding: 10px 13px;
-  transition: border-color 180ms, box-shadow 180ms;
+  min-width: 0; transition: border-color 180ms, box-shadow 180ms;
 }
+.select-box, .solo-input { width: 100%; max-width: 100%; }
+.select-box { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .select-box:focus-visible, .solo-input:focus-visible, .phone-code:focus-visible, .custom-code:focus-visible {
   outline: 0; border-color: var(--blue); box-shadow: 0 0 0 3px #0864cf17;
 }
@@ -124,8 +127,8 @@
 
 .password-pair { display: grid; gap: 11px; }
 .google-pass-note {
-  display: flex; align-items: center; gap: 8px; padding: 10px 12px;
-  border-radius: 12px; background: #e8f5ee; color: #136f41; font-size: 13.5px; font-weight: 600;
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px; min-width: 0;
+  border-radius: 12px; background: #e8f5ee; color: #136f41; font-size: 13.5px; font-weight: 600; line-height: 1.4;
 }
 .later-note { margin: 0; font-size: 12.5px; color: #5b6b82; text-align: center; }
 

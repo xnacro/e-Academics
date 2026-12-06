@@ -56,7 +56,7 @@ public class GoogleLoginHandoff implements AuthenticationSuccessHandler {
         HttpSession session = request.getSession(true);
         session.setMaxInactiveInterval(60);
         session.setAttribute(PENDING, new Pending(Instant.now().plusSeconds(60), new AtomicReference<>(token)));
-        response.sendRedirect(frontendOrigin);
+        response.sendRedirect(frontendOrigin + "/#google-complete");
     }
 
     public String consume(HttpSession session) {

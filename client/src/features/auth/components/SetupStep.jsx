@@ -3,16 +3,22 @@ import { Icon } from '../../../components/Icon'
 import { checkUsernameAvailability } from '../services/accountApi'
 
 const BRANCH_OPTIONS = [
-  'Computer Science & Engineering',
-  'Information Technology',
-  'Electronics & Communication Engineering',
+  'Civil Engineering',
   'Electrical Engineering',
   'Mechanical Engineering',
-  'Civil Engineering',
-  'Artificial Intelligence & Machine Learning',
-  'Data Science',
+  'Electronics and Communication Engineering',
+  'Computer Science and Engineering (Internet of Things)',
+  'Computer Science and Engineering (Data Science)',
+  'Computer Science and Engineering (Artificial Intelligence and Machine Learning)',
+  'Computer Science and Engineering',
+  'Information Technology',
   'Chemical Engineering',
   'Other',
+]
+
+const COLLEGE_OPTIONS = [
+  'Government Engineering College, Jamui',
+  'Muzaffarpur Institute of Technology, Muzaffarpur',
 ]
 
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,29}$/
@@ -184,7 +190,7 @@ export function SetupStep({ draft, isGoogle, googleToken, onChange, onSubmit, on
 
     <div className="form-label">
       <label htmlFor="signup-branch">
-        <span>Branch <em className="opt">Optional</em></span>
+        <span>Branch <em className="opt">Required</em></span>
       </label>
       <select
         id="signup-branch"
@@ -206,19 +212,20 @@ export function SetupStep({ draft, isGoogle, googleToken, onChange, onSubmit, on
       />}
     </div>
 
-    <label className="form-label">
-      <span>College <em className="opt">Optional</em></span>
-      <div className="field">
-        <Icon name="building" />
-        <input
-          type="text"
-          placeholder="e.g. Government Engineering College, Jamui"
-          maxLength={200}
-          value={draft.collegeName}
-          onChange={e => onChange('collegeName', e.target.value)}
-        />
-      </div>
-    </label>
+    <div className="form-label">
+      <label htmlFor="signup-college">
+        <span>College <em className="opt">Optional</em></span>
+      </label>
+      <select
+        id="signup-college"
+        className="select-box"
+        value={draft.collegeName}
+        onChange={e => onChange('collegeName', e.target.value)}
+      >
+        <option value="">Select your college</option>
+        {COLLEGE_OPTIONS.map(option => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </div>
 
     <label className="form-label">
       <span>Headline <em className="opt">Optional</em></span>

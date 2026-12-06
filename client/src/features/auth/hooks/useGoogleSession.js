@@ -6,8 +6,15 @@ import { exchangeGoogleSession, takeIntent } from '../services/googleAuth'
 let pending
 function resumeSession() {
   if (pending) return pending
-  const intent = takeIntent()
-  if (!intent) return null
+  const callback = window.location.hash
+  const remembered = takeIntent()
+  if (callback !== '#google-complete' && callback !== '#google-failed') return null
+  window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  const intent = remembered || 'login'
+  if (callback === '#google-failed') {
+    pending = { intent, request: Promise.resolve({ status: 'oauth-error' }) }
+    return pending
+  }
   pending = {
     intent,
     request: exchangeGoogleSession().then(async token => {

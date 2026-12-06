@@ -111,7 +111,7 @@ class GoogleOAuthFlowTests {
         var authResponse = new org.springframework.mock.web.MockHttpServletResponse();
         handoff.onAuthenticationSuccess(authRequest, authResponse, new TestingAuthenticationToken(oidcUser, null));
 
-        assertEquals("http://localhost:5173", authResponse.getRedirectedUrl());
+        assertEquals("http://localhost:5173/#google-complete", authResponse.getRedirectedUrl());
         MockHttpSession session = (MockHttpSession) authRequest.getSession(false);
         assertNotNull(session);
 
