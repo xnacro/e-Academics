@@ -1,0 +1,24 @@
+.auth-layout {
+  width: min(1152px, 94%); margin: clamp(20px, 5vh, 70px) auto;
+  display: grid; grid-template-columns: 1.07fr 1fr;
+  min-height: min(760px, 90svh); overflow: clip;
+  border-radius: 32px; background: var(--sheet);
+  box-shadow: 0 25px 80px #204b7620, 0 0 0 1px #36577d0f;
+}
+.campus {
+  background: #dff1ff url('../assets/campus.png') center bottom / cover no-repeat;
+  padding: clamp(28px, 5vh, 55px) 16px; text-align: center;
+}
+.campus-title { text-shadow: 0 1px 8px #fff; }
+.campus-title .icon { color: #0568d5; width: 70px; height: 54px; }
+.campus-title h1 { margin: 2px 0 10px; font-size: clamp(34px, 3.8vw, 53px); line-height: 1.05; letter-spacing: -.055em; }
+.campus-title p { margin: 0; font-weight: 600; font-size: clamp(16px, 1.5vw, 20px); line-height: 1.42; }
+.auth-sheet { display: grid; align-content: center; padding: 40px clamp(26px, 4vw, 64px); }
+.auth-content { width: min(100%, 410px); margin-inline: auto; text-align: center; }
+@media (max-width: 760px) {
+  .auth-layout { width: 100%; min-height: 100svh; margin: 0; border-radius: 0; display: flex; flex-direction: column; }
+  .campus { min-height: clamp(280px, 43svh, 455px); background-position: center 66%; padding: clamp(15px, 3svh, 30px) 12px 0; }
+  .campus-title .icon { width: 55px; height: 43px; }
+  .campus-title h1 { font-size: clamp(32px, 8vw, 42px); margin: 3px 0 8px; }
+  .auth-sheet { position: relative; flex: 1; align-content: start; margin-top: -20px; border-radius: 32px 32px 0 0; padding: 22px clamp(18px, 6vw, 40px) max(20px, env(safe-area-inset-bottom)); background: var(--sheet); box-shadow: 0 -3px 16px #2644610d; }
+}
