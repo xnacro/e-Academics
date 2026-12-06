@@ -1,12 +1,62 @@
+import { Icon } from '../../../components/Icon'
+import { AvatarPreview } from '../components/AvatarPreview'
 import { GoogleButton } from '../components/GoogleButton'
 import { SignupProgress } from '../components/SignupProgress'
 
-export function SessionPage({ session, onDismiss }) {
-  const { status, intent } = session
-  return <div className="screen flow" aria-live="polite">
-    {intent === 'register' && <SignupProgress step={status === 'ready' ? 2 : 1}/>}
-    {status === 'pending' && <p>Finishing your sign-in…</p>}
-    {status === 'ready' && <><h2>Your account is ready</h2><p>You’re signed in to E-Academics.</p><button className="action primary" onClick={onDismiss}>Sign out</button></>}
-    {status === 'retry' && <><h2>Sign-in incomplete</h2><p>We couldn’t finish this sign-in. Try again with Google.</p><GoogleButton intent={intent}/><button className="text-action" onClick={onDismiss}>Back to login</button></>}
+export function SessionPage({ session, onRetryProfile, onDismiss }) {
+  const { status, intent, profile } = session
+  const inSignup = intent === 'register'
+  const content = <div className="screen flow" aria-live="polite">
+    {status === 'pending' && <p>Finishing your Google sign-in…</p>}
+    {status === 'profile-error' && <>
+      <h2>Couldn’t load your account</h2>
+      <p>Your Google sign-in succeeded, but we couldn’t reach your profile.</p>
+      <button className="action primary" onClick={onRetryProfile}>Try again</button>
+      <button className="text-action" onClick={onDismiss}>Back to login</button>
+    </>}
+    {status === 'retry' && <>
+      <h2>Sign-in incomplete</h2>
+      <p>We couldn’t finish this sign-in. Try again with Google.</p>
+      <GoogleButton intent={intent}/>
+      <button className="text-action" onClick={onDismiss}>Back to login</button>
+    </>}
+    {status === 'ready' && <>
+      <h2>{inSignup ? 'Your account is ready' : 'Welcome back'}</h2>
+      <p>{inSignup ? 'Your account and campus profile have been created.' : 'You’re signed in to E-Academics.'}</p>
+
+      {profile && <div className="summary-card">
+        <div className="summary-top">
+          <AvatarPreview
+            avatarUrl={profile.avatarUrl}
+            displayName={profile.displayName}
+            tone={profile.avatarTone ?? 0}
+            size="lg"
+          />
+          <div>
+            <strong>{profile.displayName || 'E-Academics Member'}</strong>
+            {profile.username && <span className="summary-handle">@{profile.username}</span>}
+            {profile.headline && <p className="summary-headline">{profile.headline}</p>}
+          </div>
+        </div>
+        <dl className="summary-list">
+          {profile.email && <div><dt><Icon name="mail"/>Email</dt><dd>{profile.email}</dd></div>}
+          {profile.phoneNumber && <div><dt><Icon name="phone"/>Mobile</dt><dd>{profile.phoneNumber}</dd></div>}
+          {(profile.branch || profile.collegeName) && <div>
+            <dt><Icon name="building"/>Campus</dt>
+            <dd>{[profile.branch, profile.collegeName].filter(Boolean).join(' • ')}</dd>
+          </div>}
+        </dl>
+      </div>}
+
+      <button className="action primary" onClick={onDismiss}>Sign out</button>
+    </>}
   </div>
+
+  if (inSignup) {
+    return <div className="signup">
+      <SignupProgress step={status === 'ready' ? 3 : 0}/>
+      {content}
+    </div>
+  }
+  return content
 }

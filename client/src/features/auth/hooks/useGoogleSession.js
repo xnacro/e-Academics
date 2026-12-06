@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { loadProfile } from '../services/accountApi'
 import { exchangeGoogleSession, takeIntent } from '../services/googleAuth'
 
 // Spring consumes the handoff once. Share the request across StrictMode effect replays.
@@ -7,7 +8,17 @@ function resumeSession() {
   if (pending) return pending
   const intent = takeIntent()
   if (!intent) return null
-  pending = { intent, request: exchangeGoogleSession() }
+  pending = {
+    intent,
+    request: exchangeGoogleSession().then(async token => {
+      try {
+        const profile = await loadProfile(token)
+        return { status: 'ready', token, profile }
+      } catch {
+        return { status: 'profile-error', token, profile: null }
+      }
+    }),
+  }
   return pending
 }
 
@@ -17,13 +28,28 @@ export function useGoogleSession() {
     const handoff = resumeSession()
     if (!handoff) return
     let subscribed = true
-    const update = (status, token) => {
-      if (subscribed) setSession({ status, token, intent: handoff.intent })
-    }
-    update('pending')
-    handoff.request.then(token => update('ready', token), () => update('retry'))
-      .finally(() => { pending = null })
+    setSession({ status: 'pending', intent: handoff.intent })
+    handoff.request.then(
+      result => {
+        if (subscribed) setSession({ ...result, intent: handoff.intent })
+      },
+      () => {
+        if (subscribed) setSession({ status: 'retry', intent: handoff.intent })
+      },
+    ).finally(() => { pending = null })
     return () => { subscribed = false }
   }, [])
-  return { session, dismiss: () => setSession({ status: 'idle' }) }
+
+  async function retryProfile() {
+    if (!session.token) return
+    setSession(current => ({ ...current, status: 'pending' }))
+    try {
+      const profile = await loadProfile(session.token)
+      setSession(current => ({ ...current, status: 'ready', profile }))
+    } catch {
+      setSession(current => ({ ...current, status: 'profile-error' }))
+    }
+  }
+
+  return { session, retryProfile, dismiss: () => setSession({ status: 'idle' }) }
 }

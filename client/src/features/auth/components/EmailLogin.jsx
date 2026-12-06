@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+import { useState } from 'react'
 import { Icon } from '../../../components/Icon'
 
 import { loginWithEmail } from '../services/accountApi'
@@ -15,8 +15,8 @@ export function EmailLogin({ onLogin }) {
     setBusy(true)
     setMessage('')
     try {
-      const { accessToken } = await loginWithEmail({ email: fields.get('email'), password: fields.get('password') })
-      onLogin(accessToken)
+      const result = await loginWithEmail({ email: fields.get('email'), password: fields.get('password') })
+      onLogin(result)
     } catch (error) { setMessage(error.message) }
     finally { setBusy(false) }
   }
@@ -28,7 +28,7 @@ export function EmailLogin({ onLogin }) {
       <div><form className="email-form" onSubmit={submit}>
         <div className="field"><Icon name="mail"/><input name="email" type="email" aria-label="Email" placeholder="Email" autoComplete="username" required/></div>
         <div className="field"><Icon name="lock"/><input name="password" type={visible ? 'text' : 'password'} aria-label="Password" placeholder="Password" autoComplete="current-password" required/>
-          <button className="eye" type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible(!visible)}><Icon name="eye"/></button>
+          <button className="eye" type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'}/></button>
         </div>
         <button className="text-action forgot" type="button" onClick={() => setMessage('If you use Google, recover your password through Google. Email password reset is unavailable.')}>Forgot password?</button>
         <button className="action primary" disabled={busy}>{busy ? 'Signing in…' : 'Log In'}</button>

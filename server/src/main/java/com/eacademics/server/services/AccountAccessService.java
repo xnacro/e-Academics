@@ -1,9 +1,13 @@
 package com.eacademics.server.services;
 
 import com.eacademics.server.entity.Account;
+import com.eacademics.server.entity.Profile;
 import com.eacademics.server.repository.AccountRepository;
+import com.eacademics.server.repository.ProfileRepository;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
@@ -13,57 +17,167 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AccountAccessService {
-    public record Details(String displayName, String username) {}
-    public record ProfileView(String email, String displayName, String username) {}
+    private static final Pattern USERNAME_FORMAT = Pattern.compile("[a-z0-9][a-z0-9._-]{2,29}");
+    private static final Pattern PHONE_FORMAT = Pattern.compile("\\+[1-9][0-9]{7,14}");
+    private static final Pattern EMAIL_FORMAT = Pattern.compile("[^\\s@]+@[^\\s@]+\\.[^\\s@]+");
+
+    public record Details(
+            String displayName,
+            String username,
+            String phoneNumber,
+            String collegeName,
+            String branch,
+            String headline) {}
+
+    public record ProfileView(
+            String email,
+            boolean emailVerified,
+            String displayName,
+            String username,
+            String phoneNumber,
+            String avatarUrl,
+            String collegeName,
+            String branch,
+            String headline,
+            boolean onboardingComplete) {}
+
+    public record AuthResult(String accessToken, ProfileView profile) {}
+
+    public record UsernameCheck(boolean valid, boolean available) {}
+
+    public static final class AccountRequestException extends RuntimeException {
+        private final HttpStatus status;
+        private final String code;
+
+        public AccountRequestException(HttpStatus status, String code, String message) {
+            super(message);
+            this.status = status;
+            this.code = code;
+        }
+
+        public HttpStatus status() {
+            return status;
+        }
+
+        public String code() {
+            return code;
+        }
+    }
+
     private record Credential(UUID id, String hash) {}
     private final JdbcTemplate jdbc;
     private final AccountRepository accounts;
+    private final ProfileRepository profiles;
     private final AuthService auth;
     private final JwtTokenService tokens;
     private final Pbkdf2PasswordEncoder encoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
     private final String dummyHash = encoder.encode(UUID.randomUUID().toString());
 
-    public AccountAccessService(JdbcTemplate jdbc, AccountRepository accounts, AuthService auth, JwtTokenService tokens) {
+    public AccountAccessService(
+            JdbcTemplate jdbc,
+            AccountRepository accounts,
+            ProfileRepository profiles,
+            AuthService auth,
+            JwtTokenService tokens) {
         this.jdbc = jdbc;
         this.accounts = accounts;
+        this.profiles = profiles;
         this.auth = auth;
         this.tokens = tokens;
     }
 
-    private String normalize(String email) {
+    private String normalizeEmail(String email) {
         String value = email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
-        if (value.length() > 320 || !value.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) throw invalid();
+        if (value.length() > 320 || !EMAIL_FORMAT.matcher(value).matches()) {
+            throw invalid("INVALID_EMAIL", "Enter a valid email address.");
+        }
         return value;
     }
 
-    private ResponseStatusException invalid() {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid account details");
+    private String normalizePhone(String phoneNumber) {
+        String cleaned = phoneNumber == null ? "" : phoneNumber.replaceAll("[\\s()-]", "").strip();
+        if (!PHONE_FORMAT.matcher(cleaned).matches()) {
+            throw invalid("INVALID_PHONE", "Enter a valid mobile number with country code (e.g. +919876543210).");
+        }
+        return cleaned;
+    }
+
+    private String normalizeUsername(String username) {
+        String handle = username == null ? "" : username.strip();
+        if (!USERNAME_FORMAT.matcher(handle).matches()) {
+            throw invalid("INVALID_USERNAME", "Username must be 3–30 lowercase letters, numbers, dots, underscores, or hyphens.");
+        }
+        return handle;
+    }
+
+    private String normalizeDisplayName(String displayName) {
+        String name = displayName == null ? "" : displayName.strip();
+        if (name.isEmpty() || name.codePointCount(0, name.length()) > 150) {
+            throw invalid("INVALID_NAME", "Enter your full name (up to 150 characters).");
+        }
+        return name;
+    }
+
+    private AccountRequestException invalid(String code, String message) {
+        return new AccountRequestException(HttpStatus.BAD_REQUEST, code, message);
     }
 
     @Transactional
-    public String register(String email, String password, Details details) {
-        String login = normalize(email);
-        if (password == null || password.length() < 12 || password.length() > 128) throw invalid();
+    public AuthResult register(String email, String password, Details details) {
+        String login = normalizeEmail(email);
+        if (password == null || password.length() < 12 || password.length() > 128) {
+            throw invalid("INVALID_PASSWORD", "Password must be between 12 and 128 characters.");
+        }
+        if (details == null) {
+            throw invalid("INVALID_INPUT", "Complete your profile details before continuing.");
+        }
+        String name = normalizeDisplayName(details.displayName());
+        String handle = normalizeUsername(details.username());
+        String phone = normalizePhone(details.phoneNumber());
+
+        Boolean emailExists = jdbc.queryForObject(
+                "select exists(select 1 from users.password_credentials where login_email=?)",
+                Boolean.class, login);
+        if (Boolean.TRUE.equals(emailExists)) {
+            throw new AccountRequestException(HttpStatus.CONFLICT, "EMAIL_IN_USE",
+                    "An account with this email already exists.");
+        }
+        if (accounts.existsByUsernameIgnoreCase(handle)) {
+            throw new AccountRequestException(HttpStatus.CONFLICT, "USERNAME_IN_USE",
+                    "That username is already taken.");
+        }
+
         Account account = auth.createAccount(login, null);
-        apply(account, details);
+        account.updateDisplayDetails(name, handle);
+        Profile profile = profiles.findById(account.getId())
+                .orElseGet(() -> profiles.save(new Profile(account)));
+        profile.changePhoneNumber(phone);
+        profile.updateCampusDetails(details.collegeName(), details.branch(), details.headline());
+
         accounts.flush();
+        profiles.flush();
         jdbc.update("insert into users.password_credentials(user_id,login_email,password_hash) values (?,?,?)",
                 account.getId(), login, encoder.encode(password));
-        account.recordLogin(java.time.Instant.now());
-        return tokens.issueAccessToken(account);
+        account.recordLogin(Instant.now());
+        return new AuthResult(tokens.issueAccessToken(account), buildView(account, profile));
     }
 
     @Transactional
-    public String login(String email, String password) {
-        String login = normalize(email);
-        if (password == null || password.length() > 128) throw invalid();
+    public AuthResult login(String email, String password) {
+        String login = normalizeEmail(email);
+        if (password == null || password.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
         var row = jdbc.query("select user_id,password_hash from users.password_credentials where login_email=?",
                 (rs, n) -> new Credential(rs.getObject(1, UUID.class), rs.getString(2)), login).stream().findFirst();
         boolean matches = encoder.matches(password, row.map(Credential::hash).orElse(dummyHash));
-        if (!matches || row.isEmpty()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (!matches || row.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
         Account account = active(row.get().id());
-        account.recordLogin(java.time.Instant.now());
-        return tokens.issueAccessToken(account);
+        account.recordLogin(Instant.now());
+        Profile profile = profiles.findById(account.getId()).orElse(null);
+        return new AuthResult(tokens.issueAccessToken(account), buildView(account, profile));
     }
 
     private Account active(UUID id) {
@@ -74,20 +188,60 @@ public class AccountAccessService {
     @Transactional(readOnly = true)
     public ProfileView details(UUID id) {
         Account account = active(id);
-        return new ProfileView(account.getPrimaryEmail(), account.getDisplayName(), account.getUsername());
+        Profile profile = profiles.findById(id).orElse(null);
+        return buildView(account, profile);
     }
 
     @Transactional
-    public void update(UUID id, Details details) {
-        apply(active(id), details);
+    public ProfileView update(UUID id, Details details) {
+        Account account = active(id);
+        if (details == null) {
+            throw invalid("INVALID_INPUT", "Complete your profile details before continuing.");
+        }
+        String name = normalizeDisplayName(details.displayName());
+        String handle = normalizeUsername(details.username());
+        String phone = normalizePhone(details.phoneNumber());
+        if (accounts.existsByUsernameIgnoreCaseAndIdNot(handle, id)) {
+            throw new AccountRequestException(HttpStatus.CONFLICT, "USERNAME_IN_USE",
+                    "That username is already taken.");
+        }
+        account.updateDisplayDetails(name, handle);
+        Profile profile = profiles.findById(id).orElseGet(() -> new Profile(account));
+        profile.changePhoneNumber(phone);
+        profile.updateCampusDetails(details.collegeName(), details.branch(), details.headline());
+        profiles.save(profile);
+        accounts.flush();
+        profiles.flush();
+        return buildView(account, profile);
     }
 
-    private void apply(Account account, Details details) {
-        if (details == null || details.displayName() == null) throw invalid();
-        String name = details.displayName().strip();
-        String handle = details.username() == null ? "" : details.username().strip();
-        if (name.isEmpty() || name.length() > 150 || (!handle.isEmpty() &&
-                !handle.matches("[a-z0-9][a-z0-9._-]{2,29}"))) throw invalid();
-        account.updateDisplayDetails(name, handle.isEmpty() ? null : handle);
+    @Transactional(readOnly = true)
+    public UsernameCheck checkUsername(String username, UUID currentUserId) {
+        String handle = username == null ? "" : username.strip();
+        if (!USERNAME_FORMAT.matcher(handle).matches()) {
+            return new UsernameCheck(false, false);
+        }
+        boolean taken = currentUserId == null
+                ? accounts.existsByUsernameIgnoreCase(handle)
+                : accounts.existsByUsernameIgnoreCaseAndIdNot(handle, currentUserId);
+        return new UsernameCheck(true, !taken);
+    }
+
+    private ProfileView buildView(Account account, Profile profile) {
+        String phone = profile == null ? null : profile.getPhoneNumber();
+        boolean complete = account.getDisplayName() != null && !account.getDisplayName().isBlank()
+                && account.getUsername() != null && !account.getUsername().isBlank()
+                && phone != null && !phone.isBlank();
+        return new ProfileView(
+                account.getPrimaryEmail(),
+                account.isEmailVerified(),
+                account.getDisplayName(),
+                account.getUsername(),
+                phone,
+                profile == null ? null : profile.getAvatarUrl(),
+                profile == null ? null : profile.getCollegeName(),
+                profile == null ? null : profile.getBranch(),
+                profile == null ? null : profile.getHeadline(),
+                complete);
     }
 }

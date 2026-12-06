@@ -85,6 +85,35 @@ public class Profile {
         }
     }
 
+    public void updateCampusDetails(String collegeName, String branch, String headline) {
+        this.collegeName = cleanOptional(collegeName, 200, "College name");
+        this.branch = cleanOptional(branch, 150, "Branch");
+        this.headline = cleanOptional(headline, 200, "Headline");
+    }
+
+    public void updateAvatarFromProvider(String providerAvatarUrl) {
+        if (this.avatarUrl == null && providerAvatarUrl != null) {
+            String trimmed = providerAvatarUrl.strip();
+            if (trimmed.startsWith("https://") && !trimmed.contains(" ")) {
+                this.avatarUrl = trimmed;
+            }
+        }
+    }
+
+    private static String cleanOptional(String value, int maxLength, String field) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.strip();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.codePointCount(0, trimmed.length()) > maxLength) {
+            throw new IllegalArgumentException(field + " exceeds " + maxLength + " characters");
+        }
+        return trimmed;
+    }
+
     public UUID getUserId() {
         return userId;
     }

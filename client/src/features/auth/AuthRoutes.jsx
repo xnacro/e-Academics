@@ -1,4 +1,4 @@
-﻿import { useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { SessionPage } from './pages/SessionPage'
@@ -13,19 +13,40 @@ const currentRoute = () => window.location.hash
 
 export function AuthRoutes() {
   const route = useSyncExternalStore(subscribe, currentRoute)
-  const { session, dismiss } = useGoogleSession()
+  const { session, retryProfile, dismiss } = useGoogleSession()
   const [completed, setCompleted] = useState(null)
-  const finish = (token, intent) => setCompleted({ status: 'ready', token, intent })
+
+  const finish = (token, intent, profile = null) =>
+    setCompleted({ status: 'ready', token, intent, profile })
+
   function leave() {
     window.location.hash = 'login'
     setCompleted(null)
     dismiss()
   }
-  if (completed) return <SessionPage session={completed} onDismiss={leave}/>
-  const googleSignup = session.status === 'ready' && session.intent === 'register'
-  if (googleSignup || (session.status === 'idle' && ['#register', '#email', '#profile', '#verify'].includes(route))) {
-    return <RegisterPage route={route} googleToken={googleSignup ? session.token : null} onReady={finish} onCancel={leave}/>
+
+  if (completed) {
+    return <SessionPage session={completed} onDismiss={leave}/>
   }
-  if (session.status !== 'idle') return <SessionPage session={session} onDismiss={leave}/>
-  return <LoginPage onLogin={token => finish(token, 'login')}/>
+
+  const needsGoogleOnboarding = session.status === 'ready' && !session.profile?.onboardingComplete
+  if (needsGoogleOnboarding) {
+    return <RegisterPage
+      key={session.token}
+      googleToken={session.token}
+      googleProfile={session.profile}
+      onReady={finish}
+      onCancel={leave}
+    />
+  }
+
+  if (session.status !== 'idle') {
+    return <SessionPage session={session} onRetryProfile={retryProfile} onDismiss={leave}/>
+  }
+
+  if (route === '#register') {
+    return <RegisterPage key="email-register" onReady={finish} onCancel={leave}/>
+  }
+
+  return <LoginPage onLogin={({ accessToken, profile }) => finish(accessToken, 'login', profile)}/>
 }

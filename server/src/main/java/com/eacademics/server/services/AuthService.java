@@ -39,12 +39,14 @@ public class AuthService {
 
     @Transactional
     public Account createAccount(String primaryEmail, String displayName) {
-        return provisionAccount(new Account(primaryEmail, displayName));
+        return provisionAccount(new Account(primaryEmail, displayName), null);
     }
 
-    private Account provisionAccount(Account newAccount) {
+    private Account provisionAccount(Account newAccount, String initialAvatarUrl) {
         Account account = accountRepository.save(newAccount);
-        profileRepository.save(new Profile(account));
+        Profile profile = new Profile(account);
+        profile.updateAvatarFromProvider(initialAvatarUrl);
+        profileRepository.save(profile);
         preferencesRepository.save(new Preferences(account));
         return account;
     }
@@ -60,11 +62,15 @@ public class AuthService {
 
         Identity identity = identityRepository.findByIssuerAndProviderSubject(issuer, subject)
                 .orElseGet(() -> {
-                    Account account = provisionAccount(Account.fromGoogle(email, emailVerified, displayName));
+                    Account account = provisionAccount(Account.fromGoogle(email, emailVerified, displayName), avatarUrl);
                     return new Identity(account, "google", issuer, subject);
                 });
         Account account = identity.getAccount();
         requireActive(account);
+        if (identity.getId() != null) {
+            profileRepository.findById(account.getId())
+                    .ifPresent(profile -> profile.updateAvatarFromProvider(avatarUrl));
+        }
         Instant now = Instant.now();
         identity.recordAuthentication(now, email, emailVerified, displayName, avatarUrl);
         identityRepository.save(identity);
