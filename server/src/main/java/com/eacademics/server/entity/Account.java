@@ -89,6 +89,11 @@ public class Account {
         return emailVerified;
     }
 
+    public void updateDisplayDetails(String displayName, String username) {
+        this.displayName = displayName;
+        this.username = username;
+    }
+
     public String getUsername() {
         return username;
     }
