@@ -116,7 +116,7 @@ export function SetupStep({ draft, isGoogle, googleToken, onChange, onSubmit, on
     {isGoogle ? (
       <div className="google-pass-note">
         <Icon name="check" />
-        <span>Signed in with Google — no separate password needed.</span>
+        <span>Signed in with Google - no separate password needed.</span>
       </div>
     ) : (
       <div className="password-pair">

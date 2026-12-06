@@ -79,7 +79,7 @@ export function RegisterPage({ googleToken, googleProfile, onReady, onCancel }) 
   }
 
   return <div className="signup">
-    <SignupProgress step={step}/>
+    <SignupProgress step={step} />
 
     {step === 0 && <div className="screen signup-form">
       <header className="step-head">
@@ -88,8 +88,8 @@ export function RegisterPage({ googleToken, googleProfile, onReady, onCancel }) 
       </header>
 
       <div className="google-signup-box">
-        <GoogleButton intent="register"/>
-        <small className="field-help center-help">Auto-fills your verified email, name &amp; profile photo in Step 1.</small>
+        <GoogleButton intent="register" />
+        {/* <small className="field-help center-help">Auto-fills your verified email, name &amp; profile photo in Step 1.</small> */}
       </div>
 
       <div className="divider">or</div>
@@ -98,7 +98,7 @@ export function RegisterPage({ googleToken, googleProfile, onReady, onCancel }) 
         <label className="form-label">
           <span>Email address <em className="req">Required</em></span>
           <div className="field">
-            <Icon name="mail"/>
+            <Icon name="mail" />
             <input
               type="email"
               autoComplete="email"
@@ -114,7 +114,7 @@ export function RegisterPage({ googleToken, googleProfile, onReady, onCancel }) 
           {error}{' '}
           <a className="inline-link" href="#login">Log in instead</a>
         </p>}
-        <button className="action primary">Continue with email<Icon name="arrow"/></button>
+        <button className="action primary">Continue with email<Icon name="arrow" /></button>
       </form>
 
       <a className="text-action" href="#login">Back to login</a>

@@ -4,12 +4,6 @@ import { AVATAR_TONES, AvatarPreview } from './AvatarPreview'
 
 export const COUNTRY_CODES = [
   { value: '+91', label: '🇮🇳 +91' },
-  { value: '+1', label: '🇺🇸 +1' },
-  { value: '+44', label: '🇬🇧 +44' },
-  { value: '+971', label: '🇦🇪 +971' },
-  { value: '+65', label: '🇸🇬 +65' },
-  { value: '+61', label: '🇦🇺 +61' },
-  { value: 'other', label: 'Other' },
 ]
 
 export function formatE164Phone(draft) {
@@ -45,7 +39,7 @@ export function PersonalStep({ draft, isGoogle, onChange, onNext, onBack }) {
       return
     }
     if (!isValidE164(phone)) {
-      setValidationError('Enter a valid mobile number with country code (8–15 digits total).')
+      setValidationError('Enter a valid mobile number with country code (10 digits total).')
       return
     }
     setValidationError('')
@@ -59,7 +53,7 @@ export function PersonalStep({ draft, isGoogle, onChange, onNext, onBack }) {
     </header>
 
     <div className="identity-pill">
-      <Icon name="mail"/>
+      <Icon name="mail" />
       <span className="identity-email">{draft.email}</span>
       <span className={`badge ${isGoogle || draft.emailVerified ? 'verified' : ''}`}>
         {isGoogle || draft.emailVerified ? 'Google verified' : 'Email signup'}
@@ -97,7 +91,7 @@ export function PersonalStep({ draft, isGoogle, onChange, onNext, onBack }) {
     <label className="form-label">
       <span>Full name <em className="req">Required</em></span>
       <div className="field">
-        <Icon name="user"/>
+        <Icon name="user" />
         <input
           type="text"
           autoComplete="name"
@@ -134,7 +128,7 @@ export function PersonalStep({ draft, isGoogle, onChange, onNext, onBack }) {
           onChange={e => { setValidationError(''); onChange('customPhoneCode', e.target.value) }}
         />}
         <div className="field phone-input">
-          <Icon name="phone"/>
+          <Icon name="phone" />
           <input
             id="signup-phone"
             type="tel"
@@ -153,7 +147,7 @@ export function PersonalStep({ draft, isGoogle, onChange, onNext, onBack }) {
 
     {validationError && <p className="notice error-notice" role="alert">{validationError}</p>}
 
-    <button className="action primary">Continue<Icon name="arrow"/></button>
+    <button className="action primary">Continue<Icon name="arrow" /></button>
     <button type="button" className="text-action" onClick={onBack}>
       {isGoogle ? 'Back to login' : 'Back'}
     </button>

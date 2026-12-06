@@ -47,10 +47,14 @@ public class SecurityConfig {
         return decoder;
     }
 
+    public static String cleanOrigin(String origin) {
+        return origin == null ? "" : origin.strip().replaceAll("/+$", "");
+    }
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, @Value("${AUTH_FRONTEND_ORIGIN:http://localhost:5173}") String frontendOrigin) throws Exception {
         var cors = new org.springframework.web.cors.CorsConfiguration();
-        cors.setAllowedOrigins(List.of(frontendOrigin));
+        cors.setAllowedOrigins(List.of(cleanOrigin(frontendOrigin)));
         cors.setAllowedMethods(List.of("GET", "POST", "PUT"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         var source = new org.springframework.web.cors.UrlBasedCorsConfigurationSource();

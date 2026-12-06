@@ -20,8 +20,9 @@ public class GoogleLoginConfig {
     @Order(1)
     SecurityFilterChain googleLoginChain(HttpSecurity http, GoogleLoginHandoff handoff,
             @Value("${AUTH_FRONTEND_ORIGIN:http://localhost:5173}") String frontendOrigin) throws Exception {
+        String allowedOrigin = SecurityConfig.cleanOrigin(frontendOrigin);
         CorsConfiguration cors = new CorsConfiguration();
-        cors.setAllowedOrigins(List.of(frontendOrigin));
+        cors.setAllowedOrigins(List.of(allowedOrigin));
         cors.setAllowedMethods(List.of("GET", "POST"));
         cors.setAllowedHeaders(List.of("X-CSRF-TOKEN", "Content-Type"));
         cors.setAllowCredentials(true);
@@ -36,7 +37,7 @@ public class GoogleLoginConfig {
                 .oauth2Login(login -> login
                         .authorizedClientRepository(new HttpSessionOAuth2AuthorizedClientRepository())
                         .successHandler(handoff)
-                        .failureHandler((request, response, failure) -> response.sendError(401)))
+                        .failureHandler((request, response, failure) -> response.sendRedirect(allowedOrigin)))
                 .build();
     }
 }

@@ -1,0 +1,154 @@
+package com.eacademics.server;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.eacademics.server.security.GoogleLoginHandoff;
+import jakarta.servlet.Filter;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest
+@ActiveProfiles("google")
+@TestPropertySource(properties = {
+        "GOOGLE_CLIENT_ID=test-google-client-id",
+        "GOOGLE_CLIENT_SECRET=test-google-client-secret"
+})
+@Transactional
+class GoogleOAuthFlowTests {
+
+    @Autowired
+    private WebApplicationContext context;
+
+    @Autowired
+    private GoogleLoginHandoff handoff;
+
+    @Autowired
+    @Qualifier("springSecurityFilterChain")
+    private Filter springSecurityFilterChain;
+
+    private MockMvc mockMvc;
+    private final ObjectMapper json = new ObjectMapper();
+
+    @BeforeEach
+    void setup() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(springSecurityFilterChain)
+                .build();
+    }
+
+    @Test
+    void authorizationEndpointRedirectsToGoogleWithExpectedCallback() throws Exception {
+        mockMvc.perform(get("http://localhost:5000/oauth2/authorization/google"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", containsString("https://accounts.google.com/o/oauth2/v2/auth")))
+                .andExpect(header().string("Location", containsString("client_id=test-google-client-id")))
+                .andExpect(header().string("Location",
+                        containsString("redirect_uri=http://localhost:5000/login/oauth2/code/google")));
+
+        mockMvc.perform(get("http://localhost:5000/login/oauth2/code/google?error=access_denied"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "http://localhost:5173"));
+    }
+
+    @Test
+    void corsPreflightWorksForAuthAndAccountEndpoints() throws Exception {
+        mockMvc.perform(options("http://localhost:5000/api/auth/token")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "X-CSRF-TOKEN"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+
+        mockMvc.perform(options("http://localhost:5000/api/account/profile")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "PUT")
+                        .header("Access-Control-Request-Headers", "Authorization, Content-Type"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+    }
+
+    @Test
+    void googleHandoffExchangesCsrfAndOneTimeSessionForJwtAndProfile() throws Exception {
+        String sub = "oauth-test-" + UUID.randomUUID();
+        OidcIdToken idToken = new OidcIdToken(
+                "raw-token",
+                Instant.now(),
+                Instant.now().plusSeconds(300),
+                Map.of(
+                        "iss", "https://accounts.google.com",
+                        "sub", sub,
+                        "email", sub + "@example.com",
+                        "email_verified", true,
+                        "name", "OAuth Tester",
+                        "picture", "https://lh3.googleusercontent.com/test.png"));
+        OidcUser oidcUser = new DefaultOidcUser(java.util.List.of(), idToken);
+
+        var authRequest = new org.springframework.mock.web.MockHttpServletRequest("GET", "/login/oauth2/code/google");
+        var authResponse = new org.springframework.mock.web.MockHttpServletResponse();
+        handoff.onAuthenticationSuccess(authRequest, authResponse, new TestingAuthenticationToken(oidcUser, null));
+
+        assertEquals("http://localhost:5173", authResponse.getRedirectedUrl());
+        MockHttpSession session = (MockHttpSession) authRequest.getSession(false);
+        assertNotNull(session);
+
+        MvcResult csrfResult = mockMvc.perform(get("http://localhost:5000/api/auth/csrf")
+                        .header("Origin", "http://localhost:5173")
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andReturn();
+
+        JsonNode csrfJson = json.readTree(csrfResult.getResponse().getContentAsString());
+        String headerName = csrfJson.get("headerName").asText();
+        String csrfToken = csrfJson.get("token").asText();
+
+        MvcResult tokenResult = mockMvc.perform(post("http://localhost:5000/api/auth/token")
+                        .header("Origin", "http://localhost:5173")
+                        .header(headerName, csrfToken)
+                        .session(session))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String accessToken = json.readTree(tokenResult.getResponse().getContentAsString()).get("accessToken").asText();
+        assertFalse(accessToken.isBlank());
+
+        // Second exchange on the same session must fail (one-time handoff).
+        mockMvc.perform(post("http://localhost:5000/api/auth/token")
+                        .header("Origin", "http://localhost:5173")
+                        .header(headerName, csrfToken)
+                        .session(session))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("http://localhost:5000/api/account/profile")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(sub + "@example.com"))
+                .andExpect(jsonPath("$.emailVerified").value(true))
+                .andExpect(jsonPath("$.onboardingComplete").value(false));
+    }
+}

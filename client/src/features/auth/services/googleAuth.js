@@ -1,4 +1,4 @@
-﻿export const apiOrigin = import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? 'http://localhost:5000' : '')
+export const apiOrigin = (import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? 'http://localhost:5000' : '')).replace(/\/+$/, '')
 const intentKey = 'eacademics.google.intent'
 export const googleSignInUrl = apiOrigin + '/oauth2/authorization/google'
 

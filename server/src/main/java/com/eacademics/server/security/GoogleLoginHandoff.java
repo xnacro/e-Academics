@@ -1,5 +1,6 @@
 package com.eacademics.server.security;
 
+import com.eacademics.server.config.SecurityConfig;
 import com.eacademics.server.entity.Account;
 import com.eacademics.server.services.AuthService;
 import com.eacademics.server.services.JwtTokenService;
@@ -30,7 +31,7 @@ public class GoogleLoginHandoff implements AuthenticationSuccessHandler {
             @Value("${AUTH_FRONTEND_ORIGIN:http://localhost:5173}") String frontendOrigin) {
         this.authService = authService;
         this.jwtTokens = jwtTokens;
-        this.frontendOrigin = frontendOrigin;
+        this.frontendOrigin = SecurityConfig.cleanOrigin(frontendOrigin);
     }
 
     @Override
