@@ -1,25 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../../../components/Icon'
+import { BRANCH_OPTIONS, COLLEGE_OPTIONS } from '../data/campusOptions'
 import { checkUsernameAvailability } from '../services/accountApi'
-
-const BRANCH_OPTIONS = [
-  'Civil Engineering',
-  'Electrical Engineering',
-  'Mechanical Engineering',
-  'Electronics and Communication Engineering',
-  'Computer Science and Engineering (Internet of Things)',
-  'Computer Science and Engineering (Data Science)',
-  'Computer Science and Engineering (Artificial Intelligence and Machine Learning)',
-  'Computer Science and Engineering',
-  'Information Technology',
-  'Chemical Engineering',
-  'Other',
-]
-
-const COLLEGE_OPTIONS = [
-  'Government Engineering College, Jamui',
-  'Muzaffarpur Institute of Technology, Muzaffarpur',
-]
 
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,29}$/
 

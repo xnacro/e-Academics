@@ -97,7 +97,7 @@ public class Identity {
         return value;
     }
 
-    /** Records the current claims after the login service has validated the provider identity. */
+    // Records the current claims after the login service has validated the provider identity.
     public void recordAuthentication(Instant authenticatedAt, String email, boolean emailVerified,
                                      String displayName, String avatarUrl) {
         Objects.requireNonNull(authenticatedAt, "authenticatedAt");

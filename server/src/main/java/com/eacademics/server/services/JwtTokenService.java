@@ -19,7 +19,7 @@ public class JwtTokenService {
         this.encoder = encoder;
     }
 
-    /** Called by the trusted login handler after account provisioning commits. */
+    // Called by the trusted login handler after account provisioning commits.
     public String issueAccessToken(Account account) {
         if (account.getAccountStatus() != Account.Status.ACTIVE) {
             throw new SecurityException("This account cannot sign in");
