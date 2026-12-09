@@ -1,0 +1,73 @@
+package com.eacademics.server.exception;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+// Listen globally across all @RestControllers for unhandled exceptions and serialize returned error bodies to JSON
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    public record ApiError(
+            String code,
+            String message,
+            Instant timestamp,
+            Map<String, String> fieldErrors) {
+    }
+
+    private ResponseEntity<ApiError> buildError(
+            HttpStatus status,
+            String code,
+            String message,
+            Map<String, String> fieldErrors) {
+        String safeMessage = (message == null || message.isBlank()) ? status.getReasonPhrase() : message;
+        return ResponseEntity.status(status)
+                .body(new ApiError(code, safeMessage, Instant.now(), fieldErrors));
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ApiError> handleNotFound(ResourceNotFoundException ex) {
+        return buildError(HttpStatus.NOT_FOUND, "NOT_FOUND", ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<ApiError> handleDuplicate(DuplicateResourceException ex) {
+        return buildError(HttpStatus.CONFLICT, "CONFLICT", ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> handleDataIntegrity(DataIntegrityViolationException ex) {
+        return buildError(
+                HttpStatus.CONFLICT,
+                "CONFLICT",
+                "Operation violates a database uniqueness or reference constraint.",
+                Map.of());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiError> handleIllegalArgument(IllegalArgumentException ex) {
+        return buildError(HttpStatus.BAD_REQUEST, "INVALID_INPUT", ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> handleMalformedBody(HttpMessageNotReadableException ex) {
+        return buildError(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "Malformed JSON request body.", Map.of());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiError> handleValidation(MethodArgumentNotValidException ex) {
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        for (FieldError error : ex.getBindingResult().getFieldErrors()) {
+            fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage());
+        }
+        return buildError(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Validation failed", fieldErrors);
+    }
+}
