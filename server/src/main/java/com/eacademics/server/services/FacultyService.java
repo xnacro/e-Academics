@@ -1,0 +1,146 @@
+package com.eacademics.server.services;
+
+import com.eacademics.server.dto.CreateFacultyRequest;
+import com.eacademics.server.dto.FacultyResponse;
+import com.eacademics.server.dto.FacultyStatusRequest;
+import com.eacademics.server.dto.UpdateFacultyRequest;
+import com.eacademics.server.entity.Account;
+import com.eacademics.server.entity.Department;
+import com.eacademics.server.entity.Faculty;
+import com.eacademics.server.exception.DuplicateResourceException;
+import com.eacademics.server.exception.ResourceNotFoundException;
+import com.eacademics.server.repository.AccountRepository;
+import com.eacademics.server.repository.DepartmentRepository;
+import com.eacademics.server.repository.FacultyRepository;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class FacultyService {
+
+    private final FacultyRepository facultyRepository;
+    private final AccountRepository accountRepository;
+    private final DepartmentRepository departmentRepository;
+
+    public FacultyService(
+            FacultyRepository facultyRepository,
+            AccountRepository accountRepository,
+            DepartmentRepository departmentRepository) {
+        this.facultyRepository = facultyRepository;
+        this.accountRepository = accountRepository;
+        this.departmentRepository = departmentRepository;
+    }
+
+    @Transactional
+    public FacultyResponse create(CreateFacultyRequest request) {
+        Objects.requireNonNull(request, "CreateFacultyRequest is required");
+        Account user = accountRepository.findById(request.userId())
+                .orElseThrow(() -> new ResourceNotFoundException("User account not found with id: " + request.userId()));
+        if (user.getAccountStatus() != Account.Status.ACTIVE) {
+            throw new IllegalArgumentException("Cannot assign faculty role to an inactive user account");
+        }
+
+        Department department = findActiveDepartment(request.departmentId());
+        Account assignedBy = resolveAssignedBy(request.assignedByUserId());
+
+        Faculty faculty = new Faculty(user, department, request.employeeCode(), request.designation(), assignedBy);
+
+        if (facultyRepository.existsByUserId(user.getId())) {
+            throw new DuplicateResourceException("Faculty profile already exists for user: " + user.getId());
+        }
+        if (facultyRepository.existsByEmployeeCodeIgnoreCase(faculty.getEmployeeCode())) {
+            throw new DuplicateResourceException("Employee code already exists: " + faculty.getEmployeeCode());
+        }
+
+        Faculty saved = facultyRepository.saveAndFlush(faculty);
+        return FacultyResponse.from(saved);
+    }
+
+    public List<FacultyResponse> getAll(Long departmentId, boolean activeOnly) {
+        List<Faculty> list;
+        if (departmentId != null) {
+            if (departmentId <= 0) {
+                throw new IllegalArgumentException("Department id must be a positive number");
+            }
+            if (!departmentRepository.existsById(departmentId)) {
+                throw new ResourceNotFoundException("Department not found with id: " + departmentId);
+            }
+            list = facultyRepository.findByDepartmentIdWithDetails(departmentId, activeOnly);
+        } else {
+            list = facultyRepository.findAllWithDetails(activeOnly);
+        }
+        return list.stream()
+                .map(FacultyResponse::from)
+                .toList();
+    }
+
+    public FacultyResponse getById(Long id) {
+        return FacultyResponse.from(findFacultyOrThrow(id));
+    }
+
+    public FacultyResponse getByUserId(UUID userId) {
+        Objects.requireNonNull(userId, "User id is required");
+        Faculty faculty = facultyRepository.findByUserIdWithDetails(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Faculty profile not found for user: " + userId));
+        return FacultyResponse.from(faculty);
+    }
+
+    @Transactional
+    public FacultyResponse update(Long id, UpdateFacultyRequest request) {
+        Objects.requireNonNull(request, "UpdateFacultyRequest is required");
+        Faculty faculty = findFacultyOrThrow(id);
+        Department department = findActiveDepartment(request.departmentId());
+
+        faculty.updateDetails(department, request.designation());
+        Faculty saved = facultyRepository.saveAndFlush(faculty);
+        return FacultyResponse.from(saved);
+    }
+
+    @Transactional
+    public FacultyResponse updateStatus(Long id, FacultyStatusRequest request) {
+        Objects.requireNonNull(request, "FacultyStatusRequest is required");
+        Boolean active = Objects.requireNonNull(request.active(), "Active status is required");
+        Faculty faculty = findFacultyOrThrow(id);
+
+        faculty.setActive(active);
+        Faculty saved = facultyRepository.saveAndFlush(faculty);
+        return FacultyResponse.from(saved);
+    }
+
+    private Department findActiveDepartment(Long departmentId) {
+        if (departmentId == null || departmentId <= 0) {
+            throw new IllegalArgumentException("Department id must be a positive number");
+        }
+        Department department = departmentRepository.findById(departmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Department not found with id: " + departmentId));
+        if (!department.isActive()) {
+            throw new IllegalArgumentException("Cannot assign faculty to an inactive department");
+        }
+        return department;
+    }
+
+    private Account resolveAssignedBy(UUID assignedByUserId) {
+        if (assignedByUserId == null) {
+            return null;
+        }
+        Account admin = accountRepository.findById(assignedByUserId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Assigning admin account not found with id: " + assignedByUserId));
+        if (admin.getAccountStatus() != Account.Status.ACTIVE) {
+            throw new IllegalArgumentException("Assigning admin account is not active");
+        }
+        return admin;
+    }
+
+    private Faculty findFacultyOrThrow(Long id) {
+        if (id == null || id <= 0) {
+            throw new IllegalArgumentException("Faculty id must be a positive number");
+        }
+        return facultyRepository.findByIdWithDetails(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Faculty not found with id: " + id));
+    }
+}
