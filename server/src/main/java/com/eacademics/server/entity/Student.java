@@ -27,6 +27,7 @@ import org.hibernate.generator.EventType;
 public class Student {
 
     private static final Pattern ROLL_FORMAT = Pattern.compile("[A-Z0-9][A-Z0-9_-]{1,29}");
+    private static final Pattern BATCH_FORMAT = Pattern.compile("[0-9]{4}-[0-9]{4}");
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -46,6 +47,9 @@ public class Student {
 
     @Column(name = "roll_number", nullable = false, unique = true, length = 30)
     private String rollNumber;
+
+    @Column(name = "batch_label", nullable = false, length = 20)
+    private String batchLabel;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "verification_status", nullable = false, length = 20)
@@ -76,20 +80,22 @@ public class Student {
         // Required by JPA.
     }
 
-    public Student(Account user, Department department, Semester semester, String rollNumber) {
+    public Student(Account user, Department department, Semester semester, String rollNumber, String batchLabel) {
         this.user = Objects.requireNonNull(user, "User account is required");
         this.department = Objects.requireNonNull(department, "Department is required");
         this.semester = Objects.requireNonNull(semester, "Semester is required");
         this.rollNumber = normalizeRollNumber(rollNumber);
+        this.batchLabel = normalizeBatchLabel(batchLabel);
     }
 
-    public void updatePendingDetails(Department department, Semester semester, String rollNumber) {
+    public void updatePendingDetails(Department department, Semester semester, String rollNumber, String batchLabel) {
         if (this.verificationStatus == StudentVerificationStatus.VERIFIED) {
             throw new IllegalArgumentException("Verified student department and roll number are permanently locked");
         }
         this.department = Objects.requireNonNull(department, "Department is required");
         this.semester = Objects.requireNonNull(semester, "Semester is required");
         this.rollNumber = normalizeRollNumber(rollNumber);
+        this.batchLabel = normalizeBatchLabel(batchLabel);
         if (this.verificationStatus == StudentVerificationStatus.REJECTED) {
             this.verificationStatus = StudentVerificationStatus.PENDING;
             this.verifiedBy = null;
@@ -147,6 +153,10 @@ public class Student {
         return rollNumber;
     }
 
+    public String getBatchLabel() {
+        return batchLabel;
+    }
+
     public StudentVerificationStatus getVerificationStatus() {
         return verificationStatus;
     }
@@ -185,5 +195,21 @@ public class Student {
                     "Roll number must be 2-30 characters (A-Z, 0-9, _ or -) starting with a letter or digit");
         }
         return normalized;
+    }
+
+    private static String normalizeBatchLabel(String batchLabel) {
+        if (batchLabel == null) {
+            throw new IllegalArgumentException("Batch label is required (e.g. 2025-2029)");
+        }
+        String trimmed = batchLabel.strip();
+        if (!BATCH_FORMAT.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("Batch label must follow YYYY-YYYY format (e.g. 2025-2029)");
+        }
+        int startYear = Integer.parseInt(trimmed.substring(0, 4));
+        int endYear = Integer.parseInt(trimmed.substring(5, 9));
+        if (endYear <= startYear) {
+            throw new IllegalArgumentException("Batch end year must be after start year");
+        }
+        return trimmed;
     }
 }

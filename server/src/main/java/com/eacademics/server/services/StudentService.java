@@ -68,7 +68,7 @@ public class StudentService {
 
         Department department = findActiveDepartment(request.departmentId());
         Semester semester = findActiveSemester(request.semesterId());
-        Student student = new Student(user, department, semester, request.rollNumber());
+        Student student = new Student(user, department, semester, request.rollNumber(), request.batchLabel());
 
         if (studentRepository.existsByRollNumberIgnoreCase(student.getRollNumber())) {
             throw new DuplicateResourceException("Roll number already exists: " + student.getRollNumber());
@@ -137,7 +137,7 @@ public class StudentService {
         }
 
         StudentVerificationStatus fromStatus = student.getVerificationStatus();
-        student.updatePendingDetails(department, semester, request.rollNumber());
+        student.updatePendingDetails(department, semester, request.rollNumber(), request.batchLabel());
         Student saved = studentRepository.saveAndFlush(student);
 
         if (fromStatus == StudentVerificationStatus.REJECTED) {

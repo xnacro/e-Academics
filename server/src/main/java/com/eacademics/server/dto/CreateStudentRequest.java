@@ -20,5 +20,9 @@ public record CreateStudentRequest(
 
         @NotBlank(message = "Roll number is required")
         @Size(min = 2, max = 30, message = "Roll number must be between 2 and 30 characters")
-        String rollNumber) {
+        String rollNumber,
+
+        @NotBlank(message = "Batch label is required")
+        @Size(max = 20, message = "Batch label cannot exceed 20 characters")
+        String batchLabel) {
 }
