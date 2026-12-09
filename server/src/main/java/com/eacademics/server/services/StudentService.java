@@ -15,6 +15,7 @@ import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.exception.DuplicateResourceException;
 import com.eacademics.server.exception.ResourceNotFoundException;
 import com.eacademics.server.repository.AccountRepository;
+import com.eacademics.server.repository.AttendanceRecordRepository;
 import com.eacademics.server.repository.DepartmentRepository;
 import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.SemesterRepository;
@@ -34,6 +35,7 @@ public class StudentService {
 
     private final StudentRepository studentRepository;
     private final StudentVerificationLogRepository verificationLogRepository;
+    private final AttendanceRecordRepository attendanceRecordRepository;
     private final AccountRepository accountRepository;
     private final DepartmentRepository departmentRepository;
     private final SemesterRepository semesterRepository;
@@ -42,12 +44,14 @@ public class StudentService {
     public StudentService(
             StudentRepository studentRepository,
             StudentVerificationLogRepository verificationLogRepository,
+            AttendanceRecordRepository attendanceRecordRepository,
             AccountRepository accountRepository,
             DepartmentRepository departmentRepository,
             SemesterRepository semesterRepository,
             FacultyRepository facultyRepository) {
         this.studentRepository = studentRepository;
         this.verificationLogRepository = verificationLogRepository;
+        this.attendanceRecordRepository = attendanceRecordRepository;
         this.accountRepository = accountRepository;
         this.departmentRepository = departmentRepository;
         this.semesterRepository = semesterRepository;
@@ -173,6 +177,10 @@ public class StudentService {
 
         Student saved = studentRepository.saveAndFlush(student);
         recordLog(saved, action, fromStatus, saved.getVerificationStatus(), actor, actorRole, request.remarks());
+        verificationLogRepository.flush();
+        if (approved) {
+            attendanceRecordRepository.promotePendingRecordsToPresent(saved.getId());
+        }
         return StudentResponse.from(saved);
     }
 
