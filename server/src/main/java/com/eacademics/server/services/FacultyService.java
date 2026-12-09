@@ -12,6 +12,7 @@ import com.eacademics.server.exception.ResourceNotFoundException;
 import com.eacademics.server.repository.AccountRepository;
 import com.eacademics.server.repository.DepartmentRepository;
 import com.eacademics.server.repository.FacultyRepository;
+import com.eacademics.server.repository.StudentRepository;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -23,14 +24,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class FacultyService {
 
     private final FacultyRepository facultyRepository;
+    private final StudentRepository studentRepository;
     private final AccountRepository accountRepository;
     private final DepartmentRepository departmentRepository;
 
     public FacultyService(
             FacultyRepository facultyRepository,
+            StudentRepository studentRepository,
             AccountRepository accountRepository,
             DepartmentRepository departmentRepository) {
         this.facultyRepository = facultyRepository;
+        this.studentRepository = studentRepository;
         this.accountRepository = accountRepository;
         this.departmentRepository = departmentRepository;
     }
@@ -49,6 +53,9 @@ public class FacultyService {
 
         Faculty faculty = new Faculty(user, department, request.employeeCode(), request.designation(), assignedBy);
 
+        if (studentRepository.existsByUserId(user.getId())) {
+            throw new DuplicateResourceException("Account is already enrolled as a student and cannot be assigned faculty");
+        }
         if (facultyRepository.existsByUserId(user.getId())) {
             throw new DuplicateResourceException("Faculty profile already exists for user: " + user.getId());
         }
