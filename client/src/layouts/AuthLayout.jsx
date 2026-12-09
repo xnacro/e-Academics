@@ -16,18 +16,39 @@ function FolderTab({ color, label, active, href, onClick }) {
       <svg viewBox="0 0 48 38" fill="none">
         <path d="M4 8a4 4 0 0 1 4-4h10.5l4 4H40a4 4 0 0 1 4 4v4H4V8Z" className="folder-back"/>
         <rect x="2" y="10" width="44" height="24" rx="5" className="folder-front"/>
-        <path d="M2 15h44" stroke="rgba(255,255,255,0.45)" strokeWidth="1.2"/>
+        <path d="M2 15h44" stroke="rgba(255,255,255,0.5)" strokeWidth="1.2"/>
       </svg>
     </span>
     <span className="folder-label">{label}</span>
   </Tag>
 }
 
+function SplitLetters({ text, startDelay = 0 }) {
+  return <span className="split-word" aria-label={text}>
+    {text.split('').map((char, index) => (
+      <span
+        key={`${char}-${index}`}
+        className="split-char"
+        aria-hidden="true"
+        style={{ '--delay': `${startDelay + index * 18}ms` }}
+      >
+        {char === ' ' ? '\u00A0' : char}
+      </span>
+    ))}
+  </span>
+}
+
 export function AuthLayout({ mode = 'login', children }) {
   const [showCampusPeek, setShowCampusPeek] = useState(false)
+  const isLogin = mode === 'login'
+  const addressPath = showCampusPeek
+    ? 'e-academics.in/campuses'
+    : mode === 'register'
+      ? 'e-academics.in/register'
+      : 'e-academics.in/login'
 
   return <main className="auth-stage">
-    <div className="os-window">
+    <div className="os-window" data-mode={mode}>
       <header className="window-bar">
         <div className="traffic-lights" aria-hidden="true">
           <span className="dot red"/>
@@ -35,91 +56,126 @@ export function AuthLayout({ mode = 'login', children }) {
           <span className="dot green"/>
         </div>
 
-        <nav className="folder-nav" aria-label="Workspace navigation">
-          <FolderTab
-            color="pink"
-            label="Login"
-            href="#login"
-            active={!showCampusPeek && mode === 'login'}
-            onClick={() => setShowCampusPeek(false)}
-          />
-          <FolderTab
-            color="blue"
-            label="Sign Up"
-            href="#register"
-            active={!showCampusPeek && mode === 'register'}
-            onClick={() => setShowCampusPeek(false)}
-          />
-          <FolderTab
-            color="amber"
-            label="Campus"
-            active={showCampusPeek}
-            onClick={() => setShowCampusPeek(v => !v)}
-          />
-        </nav>
-
-        <div className="window-badge" aria-hidden="true">
-          <span className="live-dot"/>BEU Portal
+        <div className="url-bar" aria-label="Workspace address">
+          <Icon name="search"/>
+          <span key={addressPath} className="url-text">{addressPath}</span>
+          <Icon name="refresh"/>
         </div>
+
+        <div className="bar-spacer" aria-hidden="true"/>
       </header>
 
-      <div className="auth-layout">
-        <section className="campus-showcase" aria-label="E-Academics overview">
-          <div className="showcase-center">
-            <div className="role-pill">
-              <span className="live-dot" aria-hidden="true"/>
-              <span>Digital Campus Workspace</span>
+      <div className="workspace-stage">
+        {/* Left & Right Symmetrical Floating Polaroid Wings (inspired by the video) */}
+        <div className="wings-layer" aria-hidden="true">
+          <figure className="polaroid p-left-top">
+            <span className="tape"/>
+            <img src={campusPhoto} alt=""/>
+            <figcaption>GEC Jamui ✨</figcaption>
+          </figure>
+
+          <div className="polaroid p-left-mid">
+            <span className="p-tag blue">This Week</span>
+            <div className="p-stat-row">
+              <strong>78%</strong>
+              <span>Attendance</span>
             </div>
-
-            <h1 className="hero-title">
-              <span className="word-reveal word-1">E-Academics</span>
-              <span className="word-reveal word-2">
-                <span className="highlight-wrap">Campus Hub</span>
-              </span>
-            </h1>
-
-            <p className="hero-pitch">
-              Track attendance, stay ahead of today’s classes, and connect across your engineering campus in one fast workspace.
-            </p>
-
-            {showCampusPeek && <div className="campus-peek" role="region" aria-label="Supported campuses">
-              <strong>Active Campuses</strong>
-              <span>Government Engineering College, Jamui • MIT Muzaffarpur</span>
-            </div>}
+            <small>14 Present • 4 Absent</small>
           </div>
 
-          <div className="polaroid-stage" aria-hidden="true">
-            <figure className="polaroid-card card-campus">
-              <span className="tape tape-top"/>
-              <img src={campusPhoto} alt=""/>
-              <figcaption>GEC Jamui &amp; BEU ✨</figcaption>
-            </figure>
-
-            <div className="polaroid-card card-attendance">
-              <span className="mini-card-tag">This Week</span>
-              <strong>78% Attendance</strong>
-              <small>14 Present • 4 Absent</small>
+          <div className="polaroid p-left-bot">
+            <span className="p-icon-badge amber"><Icon name="cap"/></span>
+            <div>
+              <strong>BEU Campuses</strong>
+              <small>Jamui &amp; MIT Muzaffarpur</small>
             </div>
+          </div>
 
-            <div className="polaroid-card card-class">
-              <span className="mini-status">● Ongoing</span>
-              <strong>Web Development</strong>
-              <small>10:00 AM • Room B-204</small>
-            </div>
+          <div className="polaroid p-right-top">
+            <span className="p-status">● Ongoing</span>
+            <strong>Web Development</strong>
+            <small>10:00 AM • Room B-204</small>
+          </div>
 
-            <div className="polaroid-card card-branch">
-              <Icon name="cap"/>
-              <div>
-                <strong>7+ Branches</strong>
-                <small>CSE (AI &amp; ML), IoT, Civil…</small>
+          <figure className="polaroid p-right-mid">
+            <span className="tape"/>
+            <div className="p-preview-mini">
+              <div className="p-mini-bar">
+                <span className="p-mini-pill">Database Mgmt</span>
+                <span className="p-mini-next">Next</span>
               </div>
+              <small>11:15 AM • Room B-205</small>
+            </div>
+            <figcaption>Daily Timetable 📅</figcaption>
+          </figure>
+
+          <div className="polaroid p-right-bot">
+            <span className="p-icon-badge purple"><Icon name="book"/></span>
+            <div>
+              <strong>7+ Branches</strong>
+              <small>CSE (AI &amp; ML), IoT, Civil…</small>
             </div>
           </div>
-        </section>
+        </div>
 
-        <section className="auth-sheet" aria-label="Account access">
-          <div className="auth-content">{children}</div>
-        </section>
+        {/* Centered Editorial Hero + Auth Card */}
+        <div className="center-stage">
+          <nav className="folder-nav" aria-label="Workspace navigation">
+            <FolderTab
+              color="pink"
+              label="Login"
+              href="#login"
+              active={!showCampusPeek && mode === 'login'}
+              onClick={() => setShowCampusPeek(false)}
+            />
+            <FolderTab
+              color="blue"
+              label="Sign Up"
+              href="#register"
+              active={!showCampusPeek && mode === 'register'}
+              onClick={() => setShowCampusPeek(false)}
+            />
+            <FolderTab
+              color="amber"
+              label="Campus"
+              active={showCampusPeek}
+              onClick={() => setShowCampusPeek(v => !v)}
+            />
+          </nav>
+
+          {isLogin ? (
+            <header className="editorial-hero">
+              <h1 className="editorial-title">
+                <span className="title-line line-1">
+                  <SplitLetters text="E-Academics" startDelay={240}/>
+                </span>
+                <span className="title-line line-2">
+                  <span className="highlight-block">
+                    <SplitLetters text="Campus" startDelay={360}/>
+                  </span>
+                </span>
+              </h1>
+
+              <p className="editorial-pitch">
+                Your campus, your academics. All in one place.
+              </p>
+
+              {showCampusPeek && <div className="campus-peek" role="region" aria-label="Supported campuses">
+                <strong>Supported Campuses</strong>
+                <span>Government Engineering College, Jamui • Muzaffarpur Institute of Technology, Muzaffarpur</span>
+              </div>}
+            </header>
+          ) : (
+            showCampusPeek && <div className="campus-peek" role="region" aria-label="Supported campuses">
+              <strong>Supported Campuses</strong>
+              <span>Government Engineering College, Jamui • Muzaffarpur Institute of Technology, Muzaffarpur</span>
+            </div>
+          )}
+
+          <section className="auth-card" aria-label="Account access">
+            <div className="auth-content">{children}</div>
+          </section>
+        </div>
       </div>
     </div>
   </main>
