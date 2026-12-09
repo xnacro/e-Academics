@@ -50,10 +50,39 @@ export function AuthLayout({ mode = 'login', children }) {
   return <main className="auth-stage">
     <div className="os-window" data-mode={mode}>
       <header className="window-bar">
-        <div className="traffic-lights" aria-hidden="true">
-          <span className="dot red"/>
-          <span className="dot yellow"/>
-          <span className="dot green"/>
+        <div className="window-controls-left">
+          <div className="traffic-lights" aria-hidden="true">
+            <span className="dot red"/>
+            <span className="dot yellow"/>
+            <span className="dot green"/>
+          </div>
+
+          <div className="nav-arrows">
+            <button
+              type="button"
+              className="nav-arrow-btn"
+              aria-label="Back to login"
+              disabled={!showCampusPeek && mode === 'login'}
+              onClick={() => {
+                if (showCampusPeek) setShowCampusPeek(false)
+                else window.location.hash = 'login'
+              }}
+            >
+              <Icon name="chevronLeft"/>
+            </button>
+            <button
+              type="button"
+              className="nav-arrow-btn"
+              aria-label="Go to sign up"
+              disabled={!showCampusPeek && mode === 'register'}
+              onClick={() => {
+                setShowCampusPeek(false)
+                window.location.hash = 'register'
+              }}
+            >
+              <Icon name="chevronRight"/>
+            </button>
+          </div>
         </div>
 
         <div className="url-bar" aria-label="Workspace address">
@@ -147,11 +176,11 @@ export function AuthLayout({ mode = 'login', children }) {
             <header className="editorial-hero">
               <h1 className="editorial-title">
                 <span className="title-line line-1">
-                  <SplitLetters text="E-Academics" startDelay={240}/>
+                  <SplitLetters text="e-Academics" startDelay={200}/>
                 </span>
                 <span className="title-line line-2">
                   <span className="highlight-block">
-                    <SplitLetters text="Campus" startDelay={360}/>
+                    <SplitLetters text="Campus" startDelay={340}/>
                   </span>
                 </span>
               </h1>
