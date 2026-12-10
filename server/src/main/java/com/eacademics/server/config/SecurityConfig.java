@@ -9,6 +9,8 @@ import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.StudentRepository;
 import com.eacademics.server.repository.admin.AdminRepository;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -19,7 +21,16 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.DefaultCorsProcessor;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -91,6 +102,60 @@ public class SecurityConfig {
 
     public static String cleanOrigin(String origin) {
         return origin == null ? "" : origin.strip().replaceAll("/+$", "");
+    }
+
+    public static boolean isGatewayManagedCors(String authGatewayCors, String catalystPort) {
+        if (authGatewayCors != null && !authGatewayCors.isBlank()) {
+            return Boolean.parseBoolean(authGatewayCors.strip());
+        }
+        return catalystPort != null && !catalystPort.isBlank();
+    }
+
+    public static CorsFilter buildCorsFilter(CorsConfigurationSource source, boolean gatewayManagesCors) {
+        CorsFilter filter = new CorsFilter(source);
+        if (!gatewayManagesCors) {
+            return filter;
+        }
+        // Edge proxy (Catalyst ZGS) appends Access-Control-Allow-* headers; keep Spring's
+        // origin validation (403 on bad origins) while dropping Spring's duplicate headers.
+        filter.setCorsProcessor(new DefaultCorsProcessor() {
+            @Override
+            protected boolean handleInternal(ServerHttpRequest request, ServerHttpResponse response,
+                    CorsConfiguration config, boolean preFlightRequest) throws IOException {
+                boolean[] rejected = {false};
+                ServerHttpResponse sandbox = new ServerHttpResponse() {
+                    private final HttpHeaders scratch = new HttpHeaders();
+
+                    @Override
+                    public HttpHeaders getHeaders() {
+                        return scratch;
+                    }
+
+                    @Override
+                    public OutputStream getBody() {
+                        return OutputStream.nullOutputStream();
+                    }
+
+                    @Override
+                    public void setStatusCode(HttpStatusCode status) {
+                        rejected[0] = true;
+                    }
+
+                    @Override
+                    public void flush() {}
+
+                    @Override
+                    public void close() {}
+                };
+                boolean allowed = super.handleInternal(request, sandbox, config, preFlightRequest);
+                if (!allowed || rejected[0]) {
+                    super.rejectRequest(response);
+                    return false;
+                }
+                return true;
+            }
+        });
+        return filter;
     }
 
     @Bean
@@ -168,14 +233,17 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             Converter<Jwt, AbstractAuthenticationToken> jwtAuthenticationConverter,
-            @Value("${AUTH_FRONTEND_ORIGIN:http://localhost:5173}") String frontendOrigin) throws Exception {
-        var cors = new org.springframework.web.cors.CorsConfiguration();
+            @Value("${AUTH_FRONTEND_ORIGIN:http://localhost:5173}") String frontendOrigin,
+            @Value("${AUTH_GATEWAY_CORS:}") String authGatewayCors,
+            @Value("${X_ZOHO_CATALYST_LISTEN_PORT:}") String catalystPort) throws Exception {
+        var cors = new CorsConfiguration();
         cors.setAllowedOrigins(List.of(cleanOrigin(frontendOrigin)));
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-        var source = new org.springframework.web.cors.UrlBasedCorsConfigurationSource();
+        var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cors);
-        return http.cors(config -> config.configurationSource(source))
+        boolean gatewayManagesCors = isGatewayManagedCors(authGatewayCors, catalystPort);
+        return http.addFilter(buildCorsFilter(source, gatewayManagesCors))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**"))
                 .authorizeHttpRequests(auth -> auth

@@ -23,7 +23,9 @@ public class GoogleLoginConfig {
     @Bean
     @Order(1)
     SecurityFilterChain googleLoginChain(HttpSecurity http, GoogleLoginHandoff handoff,
-            @Value("${AUTH_FRONTEND_ORIGIN:http://localhost:5173}") String frontendOrigin) throws Exception {
+            @Value("${AUTH_FRONTEND_ORIGIN:http://localhost:5173}") String frontendOrigin,
+            @Value("${AUTH_GATEWAY_CORS:}") String authGatewayCors,
+            @Value("${X_ZOHO_CATALYST_LISTEN_PORT:}") String catalystPort) throws Exception {
         String allowedOrigin = SecurityConfig.cleanOrigin(frontendOrigin);
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(List.of(allowedOrigin));
@@ -32,10 +34,11 @@ public class GoogleLoginConfig {
         cors.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/auth/**", cors);
+        boolean gatewayManagesCors = SecurityConfig.isGatewayManagedCors(authGatewayCors, catalystPort);
 
         return http.securityMatcher("/oauth2/authorization/google", "/login/oauth2/code/google",
                         "/api/auth/csrf", "/api/auth/token")
-                .cors(config -> config.configurationSource(source))
+                .addFilter(SecurityConfig.buildCorsFilter(source, gatewayManagesCors))
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
                 .requestCache(cache -> cache.disable())
                 .oauth2Login(login -> login
