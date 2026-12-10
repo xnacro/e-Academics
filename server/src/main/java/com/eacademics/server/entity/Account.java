@@ -94,6 +94,20 @@ public class Account {
         this.username = username;
     }
 
+    public void changeAccountStatus(Status nextStatus, Instant now) {
+        Status validated = java.util.Objects.requireNonNull(nextStatus, "Account status is required");
+        this.accountStatus = validated;
+        if (validated == Status.DEACTIVATED) {
+            this.deactivatedAt = now != null ? now : Instant.now();
+        } else {
+            this.deactivatedAt = null;
+        }
+    }
+
+    public void markEmailVerified() {
+        this.emailVerified = true;
+    }
+
     public String getUsername() {
         return username;
     }
