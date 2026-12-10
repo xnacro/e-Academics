@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.eacademics.server.dto.AttendanceRecordResponse;
 import com.eacademics.server.dto.AttendanceSessionResponse;
 import com.eacademics.server.dto.MarkAttendanceRequest;
+import com.eacademics.server.dto.SessionAttendanceSheetResponse;
 import com.eacademics.server.dto.StartAttendanceSessionRequest;
 import com.eacademics.server.dto.VerifyStudentRequest;
 import com.eacademics.server.entity.AcademicYear;
@@ -52,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -373,6 +375,76 @@ class AttendanceWorkflowTests {
         student.verify(mock(Account.class), Instant.now());
         assertThrows(IllegalArgumentException.class,
                 () -> student.updatePendingDetails(dept, sem, "25CS03", "REG-999", "2025-2029"));
+    }
+
+    @Test
+    void sessionSheetSplitsPresentAndNotPresentStudentsAndRejectsOtherFaculty() {
+        FacultyClass fc = buildSampleFacultyClass(12L, 3L, true);
+        UUID ownerUserId = fc.getFaculty().getUser().getId();
+        AttendanceSession session = new AttendanceSession(
+                fc,
+                null,
+                LocalDate.of(2026, 12, 10),
+                LocalTime.of(10, 0),
+                LocalTime.of(11, 0),
+                SessionType.REGULAR,
+                "Room 129",
+                null,
+                null,
+                "salt:hash",
+                Instant.now().plusSeconds(300),
+                24.9225,
+                86.2225,
+                250);
+        ReflectionTestUtils.setField(session, "id", 88L);
+
+        Student presentStudent = buildSampleStudent(101L, UUID.randomUUID(), 3L, 1L, "2025-2029",
+                StudentVerificationStatus.VERIFIED);
+        when(presentStudent.getRollNumber()).thenReturn("25CS01");
+
+        Student explicitAbsentStudent = buildSampleStudent(102L, UUID.randomUUID(), 3L, 1L, "2025-2029",
+                StudentVerificationStatus.VERIFIED);
+        when(explicitAbsentStudent.getRollNumber()).thenReturn("25CS02");
+
+        Student notMarkedStudent = buildSampleStudent(103L, UUID.randomUUID(), 3L, 1L, "2025-2029",
+                StudentVerificationStatus.PENDING);
+        when(notMarkedStudent.getRollNumber()).thenReturn("25CS03");
+
+        Student otherBatchStudent = buildSampleStudent(104L, UUID.randomUUID(), 3L, 1L, "2024-2028",
+                StudentVerificationStatus.VERIFIED);
+
+        AttendanceRecord presentRecord = mock(AttendanceRecord.class);
+        when(presentRecord.getStudent()).thenReturn(presentStudent);
+        when(presentRecord.getStatus()).thenReturn(AttendanceStatus.PRESENT);
+        when(presentRecord.getDistanceFromCampusMeters()).thenReturn(15.0);
+        when(presentRecord.isGpsVerified()).thenReturn(true);
+        when(presentRecord.isOtpVerified()).thenReturn(true);
+
+        AttendanceRecord absentRecord = mock(AttendanceRecord.class);
+        when(absentRecord.getStudent()).thenReturn(explicitAbsentStudent);
+        when(absentRecord.getStatus()).thenReturn(AttendanceStatus.ABSENT);
+
+        when(sessionRepository.findByIdWithDetails(88L)).thenReturn(Optional.of(session));
+        when(recordRepository.findBySessionIdWithDetails(88L))
+                .thenReturn(List.of(presentRecord, absentRecord));
+        when(enrollmentRepository.findByFacultyClassIdWithDetails(12L)).thenReturn(List.of());
+        when(studentRepository.findEligibleRosterForClass(eq(1L), anySet()))
+                .thenReturn(List.of(presentStudent, explicitAbsentStudent, notMarkedStudent, otherBatchStudent));
+
+        SessionAttendanceSheetResponse sheet = attendanceSessionService.getSessionSheet(88L, ownerUserId);
+        assertEquals(1, sheet.presentCount());
+        assertEquals(0, sheet.pendingVerificationCount());
+        assertEquals(1, sheet.absentCount());
+        assertEquals(1, sheet.notMarkedCount());
+        assertEquals(3, sheet.totalRosterCount());
+        assertEquals(1, sheet.presentStudents().size());
+        assertEquals("25CS01", sheet.presentStudents().getFirst().rollNumber());
+        assertEquals(2, sheet.absentStudents().size());
+        assertEquals("25CS02", sheet.absentStudents().get(0).rollNumber());
+        assertEquals("25CS03", sheet.absentStudents().get(1).rollNumber());
+
+        assertThrows(AccessDeniedException.class,
+                () -> attendanceSessionService.getSessionSheet(88L, UUID.randomUUID()));
     }
 
     private FacultyClass buildSampleFacultyClass(Long classId, Long deptId, boolean openToDepartments) {

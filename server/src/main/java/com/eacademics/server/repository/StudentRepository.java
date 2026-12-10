@@ -4,6 +4,7 @@ import com.eacademics.server.entity.Student;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -64,4 +65,20 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
             @Param("semesterId") Long semesterId,
             @Param("status") StudentVerificationStatus status,
             @Param("activeOnly") boolean activeOnly);
+
+    @Query("""
+            SELECT s FROM Student s
+            JOIN FETCH s.user u
+            JOIN FETCH s.department d
+            JOIN FETCH s.semester sem
+            JOIN FETCH sem.academicYear
+            WHERE s.active = true
+              AND s.verificationStatus <> com.eacademics.server.enums.StudentVerificationStatus.REJECTED
+              AND sem.id = :semesterId
+              AND d.id IN :departmentIds
+            ORDER BY s.rollNumber ASC
+            """)
+    List<Student> findEligibleRosterForClass(
+            @Param("semesterId") Long semesterId,
+            @Param("departmentIds") Set<Long> departmentIds);
 }

@@ -32,3 +32,24 @@ export function formatClassMode(label) {
   if (lower.includes('extra')) return 'Extra Class'
   return label
 }
+
+export function formatSessionDateHeading(isoDate) {
+  if (!isoDate) return 'Unknown Date'
+  const parts = String(isoDate).split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return String(isoDate)
+  const [year, month, day] = parts
+  const target = new Date(year, month - 1, day)
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const diffDays = Math.round((today - target) / 86_400_000)
+  const formatted = target.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+  if (diffDays === 0) return `Today · ${formatted}`
+  if (diffDays === 1) return `Yesterday · ${formatted}`
+  return formatted
+}
+

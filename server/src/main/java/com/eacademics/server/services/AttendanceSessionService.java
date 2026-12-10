@@ -8,12 +8,14 @@ import com.eacademics.server.dto.MarkAttendanceRequest;
 import com.eacademics.server.dto.OverrideAttendanceRequest;
 import com.eacademics.server.dto.RecordHeadcountRequest;
 import com.eacademics.server.dto.RegenerateOtpRequest;
+import com.eacademics.server.dto.SessionAttendanceSheetResponse;
 import com.eacademics.server.dto.StartAttendanceSessionRequest;
 import com.eacademics.server.dto.StudentSubjectAttendanceSummaryResponse;
 import com.eacademics.server.entity.Account;
 import com.eacademics.server.entity.AttendanceRecord;
 import com.eacademics.server.entity.AttendanceSession;
 import com.eacademics.server.entity.ClassEnrollment;
+import com.eacademics.server.entity.Department;
 import com.eacademics.server.entity.FacultyClass;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.TimetableSlot;
@@ -39,6 +41,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -52,6 +55,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -473,6 +477,110 @@ public class AttendanceSessionService {
         return recordRepository.findBySessionIdWithDetails(sessionId).stream()
                 .map(AttendanceRecordResponse::from)
                 .toList();
+    }
+
+    public SessionAttendanceSheetResponse getSessionSheet(Long sessionId) {
+        return getSessionSheet(sessionId, null);
+    }
+
+    public SessionAttendanceSheetResponse getSessionSheet(Long sessionId, UUID requesterUserId) {
+        AttendanceSession session = findSessionOrThrow(sessionId);
+        FacultyClass fc = session.getFacultyClass();
+        if (requesterUserId != null && !fc.getFaculty().getUser().getId().equals(requesterUserId)) {
+            throw new AccessDeniedException("You can only view attendance sheets for your own classes");
+        }
+
+        List<AttendanceRecord> records = recordRepository.findBySessionIdWithDetails(sessionId);
+        Map<Long, AttendanceRecord> recordByStudentId = new LinkedHashMap<>();
+        Map<Long, Student> rosterByStudentId = new LinkedHashMap<>();
+
+        for (AttendanceRecord record : records) {
+            Student student = record.getStudent();
+            recordByStudentId.put(student.getId(), record);
+            rosterByStudentId.putIfAbsent(student.getId(), student);
+        }
+
+        for (ClassEnrollment enrollment : enrollmentRepository.findByFacultyClassIdWithDetails(fc.getId())) {
+            Student student = enrollment.getStudent();
+            if (student.isActive()) {
+                rosterByStudentId.putIfAbsent(student.getId(), student);
+            }
+        }
+
+        if (fc.isOpenToDepartments()) {
+            Set<Long> allowedDeptIds = fc.getAllowedDepartments().stream()
+                    .map(Department::getId)
+                    .collect(Collectors.toSet());
+            if (!allowedDeptIds.isEmpty()) {
+                String classBatch = fc.getBatchLabel();
+                for (Student student : studentRepository.findEligibleRosterForClass(
+                        fc.getSemester().getId(), allowedDeptIds)) {
+                    if (classBatch == null || classBatch.equals(student.getBatchLabel())) {
+                        rosterByStudentId.putIfAbsent(student.getId(), student);
+                    }
+                }
+            }
+        }
+
+        List<SessionAttendanceSheetResponse.StudentEntry> presentStudents = new ArrayList<>();
+        List<SessionAttendanceSheetResponse.StudentEntry> absentStudents = new ArrayList<>();
+        long presentCount = 0;
+        long pendingCount = 0;
+        long absentCount = 0;
+        long notMarkedCount = 0;
+
+        List<Student> orderedRoster = rosterByStudentId.values().stream()
+                .sorted(Comparator.comparing(Student::getRollNumber, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+
+        for (Student student : orderedRoster) {
+            AttendanceRecord record = recordByStudentId.get(student.getId());
+            if (record != null && record.getStatus() != AttendanceStatus.ABSENT) {
+                if (record.getStatus() == AttendanceStatus.PENDING_VERIFICATION) {
+                    pendingCount++;
+                } else {
+                    presentCount++;
+                }
+                presentStudents.add(toSheetEntry(student, record));
+            } else {
+                if (record != null) {
+                    absentCount++;
+                } else {
+                    notMarkedCount++;
+                }
+                absentStudents.add(toSheetEntry(student, record));
+            }
+        }
+
+        return new SessionAttendanceSheetResponse(
+                AttendanceSessionResponse.from(session),
+                presentCount,
+                pendingCount,
+                absentCount,
+                notMarkedCount,
+                orderedRoster.size(),
+                presentStudents,
+                absentStudents);
+    }
+
+    private static SessionAttendanceSheetResponse.StudentEntry toSheetEntry(
+            Student student, AttendanceRecord record) {
+        return new SessionAttendanceSheetResponse.StudentEntry(
+                student.getId(),
+                student.getUser().getId(),
+                student.getUser().getDisplayName(),
+                student.getRollNumber(),
+                student.getRegistrationNumber(),
+                student.getBatchLabel(),
+                student.getDepartment().getCode(),
+                student.getVerificationStatus(),
+                record == null ? null : record.getStatus(),
+                record != null,
+                record == null ? null : record.getDistanceFromCampusMeters(),
+                record != null && record.isGpsVerified(),
+                record != null && record.isOtpVerified(),
+                record == null ? null : record.getMarkedAt(),
+                record == null ? null : record.getOverrideReason());
     }
 
     public AttendanceReconciliationResponse getReconciliation(Long sessionId) {

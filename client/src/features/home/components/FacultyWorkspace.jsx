@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/Icon'
 import { normalizeBatchSession } from '../../auth/data/campusOptions'
 import {
   attendanceStatusTone,
   formatAttendanceStatus,
   formatClassMode,
+  formatSessionDateHeading,
   formatTimeRange,
 } from '../utils/campusFormat'
 import { BatchSessionField } from './BatchSessionField'
@@ -17,6 +18,7 @@ import {
   downloadFacultyCsv,
   getSessionReconciliation,
   getSessionRecords,
+  getSessionSheet,
   getStudentVerificationLogs,
   overrideAttendanceRecord,
   recordSessionHeadcount,
@@ -241,6 +243,8 @@ export function FacultyLivePanel({
   const [markAbsentOnClose, setMarkAbsentOnClose] = useState(true)
   const [busyKey, setBusyKey] = useState('')
   const [feedback, setFeedback] = useState(null)
+  const liveSectionRef = useRef(null)
+  const pendingScrollSessionRef = useRef(null)
 
   const [sessionForm, setSessionForm] = useState(() => ({
     facultyClassId: classes[0]?.id ? String(classes[0].id) : '',
@@ -276,6 +280,18 @@ export function FacultyLivePanel({
     }
   }, [token, activeSession])
 
+  useEffect(() => {
+    if (!pendingScrollSessionRef.current || activeSession?.id !== pendingScrollSessionRef.current) {
+      return
+    }
+    pendingScrollSessionRef.current = null
+    const target = liveSectionRef.current
+    if (!target) return
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }, [activeSession])
+
   async function refreshActiveSession(sessionId) {
     const [recs, recSummary] = await Promise.all([
       getSessionRecords(token, sessionId),
@@ -310,6 +326,7 @@ export function FacultyLivePanel({
       if (created.generatedOtp) {
         setOtpBySession((prev) => ({ ...prev, [created.id]: created.generatedOtp }))
       }
+      pendingScrollSessionRef.current = created.id
       setSelectedOpenId(created.id)
       setFeedback({
         type: 'success',
@@ -431,7 +448,7 @@ export function FacultyLivePanel({
   }
 
   return (
-    <div className="campus-stack">
+    <div ref={liveSectionRef} className="campus-stack campus-scroll-target">
       {feedback && (
         <p className={`campus-notice ${feedback.type === 'error' ? 'error' : 'success'}`} role="alert">
           {feedback.message}
@@ -965,43 +982,15 @@ export function FacultyAcademicPanel({
         </div>
       </div>
 
-      <div className="bento-card">
-        <div className="home-section-head">
-          <div>
-            <h3>Session Reports ({sessions.length})</h3>
-            <p className="campus-subtext">Includes Normal vs Extra class mode</p>
-          </div>
-          <button
-            type="button"
-            className="pill-btn primary"
-            disabled={busyKey === 'csv'}
-            onClick={handleDownloadCsv}
-          >
-            <Icon name="fileText" />
-            {busyKey === 'csv' ? 'Exporting…' : 'Export CSV'}
-          </button>
-        </div>
-
-        <div className="campus-history-list">
-          {sessions.length === 0 ? (
-            <p className="campus-subtext">No attendance sessions recorded yet.</p>
-          ) : (
-            sessions.slice(0, 10).map((s) => (
-              <div key={s.id} className="campus-history-row">
-                <div>
-                  <strong>{s.subjectName}</strong> · <span className="campus-tag">{formatClassMode(s.classModeLabel)}</span>
-                  <div className="campus-subtext">
-                    {s.sessionDate} · {formatTimeRange(s.scheduledStart, s.scheduledEnd)} · {s.roomLabel || 'No room'}
-                  </div>
-                </div>
-                <span className={`campus-pill ${s.status === 'OPEN' ? 'live' : s.status === 'CLOSED' ? 'ok' : 'danger'}`}>
-                  {s.status}
-                </span>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      <FacultySessionReportsCard
+        token={token}
+        userId={userId}
+        sessions={sessions}
+        semesters={semesters}
+        exportingCsv={busyKey === 'csv'}
+        onExportCsv={handleDownloadCsv}
+        onReload={onReload}
+      />
 
       {logsModal && (
         <div className="bento-card">
@@ -1024,6 +1013,408 @@ export function FacultyAcademicPanel({
               </div>
             ))}
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function FacultySessionReportsCard({
+  token,
+  userId,
+  sessions,
+  semesters,
+  exportingCsv,
+  onExportCsv,
+  onReload,
+}) {
+  const [semesterFilter, setSemesterFilter] = useState('ALL')
+  const [selectedSessionId, setSelectedSessionId] = useState(null)
+  const [sheetState, setSheetState] = useState({ loading: false, error: '', data: null })
+  const [sheetTab, setSheetTab] = useState('ALL')
+  const [actionBusyKey, setActionBusyKey] = useState('')
+  const sheetCardRef = useRef(null)
+
+  const semesterOptions = useMemo(() => {
+    const byId = new Map()
+    for (const sem of semesters || []) {
+      byId.set(String(sem.id), {
+        id: String(sem.id),
+        label: `${sem.name}${sem.academicYearLabel ? ` · ${sem.academicYearLabel}` : ''}`,
+        order: Number(sem.semesterNumber || 0),
+      })
+    }
+    for (const s of sessions || []) {
+      if (s.semesterId != null && !byId.has(String(s.semesterId))) {
+        byId.set(String(s.semesterId), {
+          id: String(s.semesterId),
+          label: `${s.semesterName}${s.academicYearLabel ? ` · ${s.academicYearLabel}` : ''}`,
+          order: Number(s.semesterNumber || 0),
+        })
+      }
+    }
+    return [...byId.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
+  }, [semesters, sessions])
+
+  const filteredSessions = useMemo(
+    () =>
+      (sessions || []).filter(
+        (s) => semesterFilter === 'ALL' || String(s.semesterId) === semesterFilter,
+      ),
+    [sessions, semesterFilter],
+  )
+
+  const groupedByDate = useMemo(() => {
+    const groups = new Map()
+    for (const s of filteredSessions) {
+      const key = s.sessionDate || 'Unknown Date'
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(s)
+    }
+    return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+  }, [filteredSessions])
+
+  async function openSessionSheet(sessionId, resetFilter = true) {
+    setSelectedSessionId(sessionId)
+    if (resetFilter) setSheetTab('ALL')
+    setSheetState({ loading: true, error: '', data: null })
+    requestAnimationFrame(() => {
+      sheetCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+    try {
+      const data = await getSessionSheet(token, sessionId)
+      setSheetState({ loading: false, error: '', data })
+    } catch (err) {
+      setSheetState({ loading: false, error: err.message || 'Unable to load class roster.', data: null })
+    }
+  }
+
+  async function handleSheetOverride(studentId, nextStatus) {
+    if (!sheetState.data?.session?.id || actionBusyKey) return
+    const key = `${studentId}-${nextStatus}`
+    setActionBusyKey(key)
+    try {
+      await overrideAttendanceRecord(token, sheetState.data.session.id, {
+        studentId,
+        actorUserId: userId,
+        status: nextStatus,
+        reason: `Updated from session report (${nextStatus})`,
+      })
+      const updated = await getSessionSheet(token, sheetState.data.session.id)
+      setSheetState({ loading: false, error: '', data: updated })
+      await onReload()
+    } catch (err) {
+      setSheetState((prev) => ({ ...prev, error: err.message || 'Unable to update attendance.' }))
+    } finally {
+      setActionBusyKey('')
+    }
+  }
+
+  function renderStudentEntryRow(entry, isPresent, sessionId, sessionCancelled) {
+    const rowStatus = entry.marked ? formatAttendanceStatus(entry.status) : 'Not Marked'
+    const rowTone = entry.marked
+      ? attendanceStatusTone(entry.status)
+      : 'neutral'
+
+    return (
+      <div key={`${sessionId}-${entry.studentId}`} className="campus-history-row">
+        <div>
+          <strong>{entry.displayName}</strong>{' '}
+          <span className="campus-mono campus-subtext">({entry.rollNumber})</span>
+          <div className="campus-subtext">
+            {entry.departmentCode} · {entry.batchLabel}
+            {entry.marked && entry.distanceFromCampusMeters != null
+              ? ` · ${Math.round(entry.distanceFromCampusMeters)}m`
+              : ''}
+          </div>
+        </div>
+
+        <div className="campus-inline-group">
+          <span className={`campus-pill ${rowTone}`}>{rowStatus}</span>
+          {!sessionCancelled && (
+            isPresent ? (
+              <button
+                type="button"
+                className="pill-btn danger-soft compact"
+                disabled={Boolean(actionBusyKey)}
+                onClick={() => handleSheetOverride(entry.studentId, 'ABSENT')}
+              >
+                {actionBusyKey === `${entry.studentId}-ABSENT` ? 'Saving…' : 'Mark Absent'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="pill-btn primary compact"
+                disabled={Boolean(actionBusyKey)}
+                onClick={() => handleSheetOverride(entry.studentId, 'PRESENT')}
+              >
+                <Icon name="check" />
+                {actionBusyKey === `${entry.studentId}-PRESENT` ? 'Saving…' : 'Mark Present'}
+              </button>
+            )
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  if (selectedSessionId) {
+    const sheet = sheetState.data
+    const sheetSession = sheet?.session || (sessions || []).find((s) => s.id === selectedSessionId)
+    const presentList = sheet?.presentStudents || []
+    const absentList = sheet?.absentStudents || []
+    const presentTotal = Number(sheet?.presentCount || 0) + Number(sheet?.pendingVerificationCount || 0)
+    const absentTotal = Number(sheet?.absentCount || 0) + Number(sheet?.notMarkedCount || 0)
+    const isCancelled = sheetSession?.status === 'CANCELLED'
+
+    return (
+      <div ref={sheetCardRef} className="bento-card report-sheet-card campus-scroll-target">
+        <div className="home-section-head">
+          <button
+            type="button"
+            className="home-back-chip"
+            onClick={() => {
+              setSelectedSessionId(null)
+              setSheetState({ loading: false, error: '', data: null })
+            }}
+          >
+            <Icon name="chevronLeft" />
+            <span>All Sessions</span>
+          </button>
+
+          <button
+            type="button"
+            className="pill-btn secondary compact"
+            disabled={sheetState.loading}
+            onClick={() => openSessionSheet(selectedSessionId, false)}
+          >
+            <Icon name="refresh" />
+            {sheetState.loading ? 'Loading…' : 'Refresh'}
+          </button>
+        </div>
+
+        {sheetSession && (
+          <div className="report-sheet-hero">
+            <div className="campus-session-top">
+              <div className="campus-session-title-wrap">
+                <h3>{sheetSession.subjectName}</h3>
+                <div className="campus-meta-pills">
+                  <span className="campus-meta-chip">
+                    <Icon name="calendar" />
+                    {formatSessionDateHeading(sheetSession.sessionDate)} ·{' '}
+                    {formatTimeRange(sheetSession.scheduledStart, sheetSession.scheduledEnd)}
+                  </span>
+                  <span className="campus-meta-chip">
+                    <Icon name="cap" />
+                    {sheetSession.semesterName} · Batch {sheetSession.batchLabel || 'All'}
+                  </span>
+                  <span className="campus-meta-chip">
+                    <Icon name="mapPin" />
+                    {sheetSession.roomLabel || 'Room TBA'}
+                  </span>
+                  <span className="campus-tag">{formatClassMode(sheetSession.classModeLabel)}</span>
+                </div>
+              </div>
+              <span
+                className={`campus-pill ${
+                  sheetSession.status === 'OPEN' ? 'live' : sheetSession.status === 'CLOSED' ? 'ok' : 'danger'
+                }`}
+              >
+                {sheetSession.status}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {sheetState.error && (
+          <p className="campus-notice error" role="alert">
+            {sheetState.error}
+          </p>
+        )}
+
+        {sheetState.loading && !sheet ? (
+          <p className="campus-subtext">Loading present and absent student list…</p>
+        ) : sheet ? (
+          <>
+            <div className="sheet-summary-grid">
+              <div className="sheet-metric tone-ok">
+                <strong>{presentTotal}</strong>
+                <span>
+                  Present{sheet.pendingVerificationCount > 0 ? ` (${sheet.pendingVerificationCount} pending)` : ''}
+                </span>
+              </div>
+              <div className="sheet-metric tone-warn">
+                <strong>{absentTotal}</strong>
+                <span>Not Present</span>
+              </div>
+              <div className="sheet-metric">
+                <strong>{sheet.totalRosterCount}</strong>
+                <span>Total Class</span>
+              </div>
+            </div>
+
+            <div className="campus-chip-row">
+              <button
+                type="button"
+                className={`campus-filter-chip ${sheetTab === 'ALL' ? 'active' : ''}`}
+                onClick={() => setSheetTab('ALL')}
+              >
+                All ({sheet.totalRosterCount})
+              </button>
+              <button
+                type="button"
+                className={`campus-filter-chip ${sheetTab === 'PRESENT' ? 'active' : ''}`}
+                onClick={() => setSheetTab('PRESENT')}
+              >
+                Present ({presentTotal})
+              </button>
+              <button
+                type="button"
+                className={`campus-filter-chip ${sheetTab === 'ABSENT' ? 'active' : ''}`}
+                onClick={() => setSheetTab('ABSENT')}
+              >
+                Not Present ({absentTotal})
+              </button>
+            </div>
+
+            {(sheetTab === 'ALL' || sheetTab === 'PRESENT') && (
+              <div className="report-roster-group">
+                <div className="report-roster-title ok">
+                  <Icon name="check" />
+                  <span>Present on this day ({presentList.length})</span>
+                </div>
+                {presentList.length === 0 ? (
+                  <p className="campus-subtext">No student marked present for this class.</p>
+                ) : (
+                  <div className="campus-history-list">
+                    {presentList.map((entry) =>
+                      renderStudentEntryRow(entry, true, sheetSession.id, isCancelled),
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(sheetTab === 'ALL' || sheetTab === 'ABSENT') && (
+              <div className="report-roster-group">
+                <div className="report-roster-title warn">
+                  <Icon name="users" />
+                  <span>Not Present ({absentList.length})</span>
+                </div>
+                {absentList.length === 0 ? (
+                  <p className="campus-subtext">Every eligible student was present on this day.</p>
+                ) : (
+                  <div className="campus-history-list">
+                    {absentList.map((entry) =>
+                      renderStudentEntryRow(entry, false, sheetSession.id, isCancelled),
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className="bento-card campus-live-card">
+      <div className="home-section-head">
+        <div>
+          <h3>Session Reports ({filteredSessions.length})</h3>
+          <p className="campus-subtext">Tap any class to view present &amp; absent students</p>
+        </div>
+        <div className="campus-inline-group">
+          {semesterOptions.length > 0 && (
+            <select
+              className="select-box report-semester-select"
+              aria-label="Filter by semester"
+              value={semesterFilter}
+              onChange={(e) => setSemesterFilter(e.target.value)}
+            >
+              <option value="ALL">All Semesters</option>
+              {semesterOptions.map((sem) => (
+                <option key={sem.id} value={sem.id}>
+                  {sem.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            className="pill-btn primary compact"
+            disabled={exportingCsv}
+            onClick={onExportCsv}
+          >
+            <Icon name="fileText" />
+            {exportingCsv ? 'Exporting…' : 'Export CSV'}
+          </button>
+        </div>
+      </div>
+
+      {groupedByDate.length === 0 ? (
+        <p className="campus-subtext">No attendance classes recorded for this semester yet.</p>
+      ) : (
+        <div className="report-date-groups">
+          {groupedByDate.map(([dateKey, daySessions]) => (
+            <div key={dateKey} className="report-date-group">
+              <div className="report-date-head">
+                <span className="report-date-label">
+                  <Icon name="calendar" />
+                  <strong>{formatSessionDateHeading(dateKey)}</strong>
+                </span>
+                <span className="campus-pill">
+                  {daySessions.length} {daySessions.length === 1 ? 'class' : 'classes'}
+                </span>
+              </div>
+
+              <div className="campus-history-list">
+                {daySessions.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="report-session-item"
+                    onClick={() => openSessionSheet(s.id)}
+                  >
+                    <div className="report-session-main">
+                      <div className="report-session-title-row">
+                        <strong>{s.subjectName}</strong>
+                        <span className="campus-tag">{formatClassMode(s.classModeLabel)}</span>
+                      </div>
+                      <div className="campus-meta-pills">
+                        <span className="campus-meta-chip">
+                          <Icon name="cap" />
+                          {s.semesterName} · {s.academicYearLabel}
+                        </span>
+                        <span className="campus-meta-chip">
+                          <Icon name="calendar" />
+                          {formatTimeRange(s.scheduledStart, s.scheduledEnd)}
+                        </span>
+                        <span className="campus-meta-chip">
+                          <Icon name="mapPin" />
+                          {s.roomLabel || 'Room TBA'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="report-session-right">
+                      <span
+                        className={`campus-pill ${
+                          s.status === 'OPEN' ? 'live' : s.status === 'CLOSED' ? 'ok' : 'danger'
+                        }`}
+                      >
+                        {s.status}
+                      </span>
+                      <span className="report-session-chevron" aria-hidden="true">
+                        <Icon name="chevronRight" />
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

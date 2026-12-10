@@ -75,6 +75,8 @@ export const cancelAttendanceSession = (token, sessionId) =>
   apiRequest(`/attendance-sessions/${sessionId}/cancel`, 'POST', token)
 export const getSessionRecords = (token, sessionId) =>
   apiRequest(`/attendance-sessions/${sessionId}/records`, 'GET', token)
+export const getSessionSheet = (token, sessionId) =>
+  apiRequest(`/attendance-sessions/${sessionId}/sheet`, 'GET', token)
 export const getSessionReconciliation = (token, sessionId) =>
   apiRequest(`/attendance-sessions/${sessionId}/reconciliation`, 'GET', token)
 export const overrideAttendanceRecord = (token, sessionId, payload) =>

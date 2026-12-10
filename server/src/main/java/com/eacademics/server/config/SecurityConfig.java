@@ -326,6 +326,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/attendance-sessions",
                                 "/api/attendance-sessions/*/records",
+                                "/api/attendance-sessions/*/sheet",
                                 "/api/attendance-sessions/*/reconciliation",
                                 "/api/attendance-sessions/reports",
                                 "/api/attendance-sessions/export").hasAnyRole("ADMIN", "FACULTY")

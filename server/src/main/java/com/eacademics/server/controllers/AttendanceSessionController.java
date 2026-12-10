@@ -9,6 +9,7 @@ import com.eacademics.server.dto.MarkAttendanceRequest;
 import com.eacademics.server.dto.OverrideAttendanceRequest;
 import com.eacademics.server.dto.RecordHeadcountRequest;
 import com.eacademics.server.dto.RegenerateOtpRequest;
+import com.eacademics.server.dto.SessionAttendanceSheetResponse;
 import com.eacademics.server.dto.StartAttendanceSessionRequest;
 import com.eacademics.server.dto.StudentSubjectAttendanceSummaryResponse;
 import com.eacademics.server.enums.AttendanceSessionStatus;
@@ -122,9 +123,23 @@ public class AttendanceSessionController {
         return null;
     }
 
+    private static UUID extractCampusRequesterIfNotAdmin(Jwt jwt) {
+        if (jwt == null || "ADMIN".equals(jwt.getClaimAsString("token_type")) || jwt.getSubject() == null) {
+            return null;
+        }
+        return UUID.fromString(jwt.getSubject());
+    }
+
     @GetMapping("/{id}/records")
     public List<AttendanceRecordResponse> sessionRecords(@PathVariable Long id) {
         return attendanceSessionService.getSessionRecords(id);
+    }
+
+    @GetMapping("/{id}/sheet")
+    public SessionAttendanceSheetResponse sessionSheet(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.getSessionSheet(id, extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/{id}/reconciliation")
