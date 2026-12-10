@@ -19,18 +19,18 @@ function subscribe(listener) {
 }
 const currentRoute = () => window.location.hash
 
-function readStorage(key) {
+function readStorage(storage, key) {
   try {
-    return sessionStorage.getItem(key) || ''
+    return storage.getItem(key) || ''
   } catch {
     return ''
   }
 }
 
-function writeStorage(key, token) {
+function writeStorage(storage, key, token) {
   try {
-    if (token) sessionStorage.setItem(key, token)
-    else sessionStorage.removeItem(key)
+    if (token) storage.setItem(key, token)
+    else storage.removeItem(key)
   } catch {
     // Ignore storage errors in restricted browsing modes.
   }
@@ -38,17 +38,17 @@ function writeStorage(key, token) {
 
 function AdminRoutes() {
   const [adminSession, setAdminSession] = useState(() => {
-    const saved = readStorage(ADMIN_TOKEN_STORAGE_KEY)
+    const saved = readStorage(sessionStorage, ADMIN_TOKEN_STORAGE_KEY)
     return saved ? { token: saved, initialAccess: null } : null
   })
 
   function handleAdminLogin(auth) {
-    writeStorage(ADMIN_TOKEN_STORAGE_KEY, auth.accessToken)
+    writeStorage(sessionStorage, ADMIN_TOKEN_STORAGE_KEY, auth.accessToken)
     setAdminSession({ token: auth.accessToken, initialAccess: auth.admin || null })
   }
 
   function handleAdminSignOut() {
-    writeStorage(ADMIN_TOKEN_STORAGE_KEY, '')
+    writeStorage(sessionStorage, ADMIN_TOKEN_STORAGE_KEY, '')
     setAdminSession(null)
   }
 
@@ -70,7 +70,9 @@ function CampusRoutes() {
   const [completed, setCompleted] = useState(null)
   const [restored, setRestored] = useState(() => {
     const hasCallback = ['#google-complete', '#google-failed'].includes(window.location.hash)
-    const savedToken = !hasCallback ? readStorage(TOKEN_STORAGE_KEY) : ''
+    const savedToken = !hasCallback
+      ? (readStorage(localStorage, TOKEN_STORAGE_KEY) || readStorage(sessionStorage, TOKEN_STORAGE_KEY))
+      : ''
     return savedToken ? { status: 'loading', token: savedToken, profile: null } : { status: 'none' }
   })
 
@@ -79,10 +81,13 @@ function CampusRoutes() {
     let active = true
     loadProfile(restored.token)
       .then(profile => {
+        writeStorage(localStorage, TOKEN_STORAGE_KEY, restored.token)
+        writeStorage(sessionStorage, TOKEN_STORAGE_KEY, '')
         if (active) setRestored({ status: 'ready', token: restored.token, profile })
       })
       .catch(() => {
-        writeStorage(TOKEN_STORAGE_KEY, '')
+        writeStorage(localStorage, TOKEN_STORAGE_KEY, '')
+        writeStorage(sessionStorage, TOKEN_STORAGE_KEY, '')
         if (active) setRestored({ status: 'none' })
       })
     return () => { active = false }
@@ -90,12 +95,13 @@ function CampusRoutes() {
 
   useEffect(() => {
     if (session.status === 'ready' && session.token) {
-      writeStorage(TOKEN_STORAGE_KEY, session.token)
+      writeStorage(localStorage, TOKEN_STORAGE_KEY, session.token)
     }
   }, [session.status, session.token])
 
   const finish = (token, _intent, profile = null) => {
-    writeStorage(TOKEN_STORAGE_KEY, token)
+    writeStorage(localStorage, TOKEN_STORAGE_KEY, token)
+    writeStorage(sessionStorage, TOKEN_STORAGE_KEY, '')
     setCompleted({ token, profile })
   }
 
@@ -114,7 +120,8 @@ function CampusRoutes() {
   }
 
   function leave() {
-    writeStorage(TOKEN_STORAGE_KEY, '')
+    writeStorage(localStorage, TOKEN_STORAGE_KEY, '')
+    writeStorage(sessionStorage, TOKEN_STORAGE_KEY, '')
     window.location.hash = 'login'
     setCompleted(null)
     setRestored({ status: 'none' })

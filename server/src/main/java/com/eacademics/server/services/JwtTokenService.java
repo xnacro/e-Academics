@@ -7,18 +7,32 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.stereotype.Service;
 
 @Service
 public class JwtTokenService {
-    private static final Duration LIFETIME = Duration.ofMinutes(15);
+    private static final Duration DEFAULT_CAMPUS_LIFETIME = Duration.ofDays(15);
     private static final Duration ADMIN_LIFETIME = Duration.ofMinutes(30);
     private final JwtEncoder encoder;
+    private final Duration campusLifetime;
+
+    @Autowired
+    public JwtTokenService(
+            JwtEncoder encoder,
+            @Value("${app.auth.campus-token-ttl:15d}") Duration campusLifetime) {
+        if (campusLifetime == null || campusLifetime.isZero() || campusLifetime.isNegative()) {
+            throw new IllegalArgumentException("Campus token TTL must be positive");
+        }
+        this.encoder = encoder;
+        this.campusLifetime = campusLifetime;
+    }
 
     public JwtTokenService(JwtEncoder encoder) {
-        this.encoder = encoder;
+        this(encoder, DEFAULT_CAMPUS_LIFETIME);
     }
 
     // Called by the trusted login handler after account provisioning commits.
@@ -33,7 +47,7 @@ public class JwtTokenService {
                 .subject(Objects.requireNonNull(account.getId(), "Persisted account required").toString())
                 .claim("token_type", "CAMPUS")
                 .issuedAt(now)
-                .expiresAt(now.plus(LIFETIME))
+                .expiresAt(now.plus(campusLifetime))
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
