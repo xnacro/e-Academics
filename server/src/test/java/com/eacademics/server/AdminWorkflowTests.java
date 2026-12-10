@@ -54,7 +54,8 @@ import org.springframework.web.context.WebApplicationContext;
 @ActiveProfiles("google")
 @TestPropertySource(properties = {
         "GOOGLE_CLIENT_ID=test-google-client-id",
-        "GOOGLE_CLIENT_SECRET=test-google-client-secret"
+        "GOOGLE_CLIENT_SECRET=test-google-client-secret",
+        "JWT_SECRET_BASE64=ZWNhbXB1cy10ZXN0LWp3dC1zZWNyZXQta2V5LTMyYnk="
 })
 @Transactional
 class AdminWorkflowTests {
