@@ -41,7 +41,7 @@ export function StudentEnrollmentCard({
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (busy) return
+    if (busy || locked) return
     setBusy(true)
     setError('')
     setNotice('')
@@ -118,7 +118,14 @@ export function StudentEnrollmentCard({
 
         {notice && <p className="dash-banner success" style={{ marginTop: 12 }}>{notice}</p>}
 
-        {!locked && (
+        {locked ? (
+          <p className="campus-inline-note ok" style={{ marginTop: 12 }}>
+            <Icon name="lock" />
+            <span>
+              Verified{student.verifiedByName ? ` by ${student.verifiedByName}` : ''} · Roll, Reg No, Branch &amp; Session locked
+            </span>
+          </p>
+        ) : (
           <div className="profile-actions-row" style={{ marginTop: 14 }}>
             <button type="button" className="pill-btn secondary compact" onClick={openEdit}>
               <Icon name="edit" />

@@ -6,6 +6,8 @@ import com.eacademics.server.entity.Account;
 import com.eacademics.server.entity.Faculty;
 import com.eacademics.server.entity.Profile;
 import com.eacademics.server.entity.Student;
+import com.eacademics.server.enums.FacultyVerificationStatus;
+import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.repository.AccountRepository;
 import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.ProfileRepository;
@@ -268,10 +270,26 @@ public class AccountAccessService {
         }
         account.updateDisplayDetails(name, handle);
         Profile profile = profiles.findById(id).orElseGet(() -> new Profile(account));
+        String lockedBranch = resolveLockedBranchIfVerified(id);
+        String targetCollege = details.collegeName();
+        String targetBranch = details.branch();
+        if (lockedBranch != null) {
+            String currentCollege = profile.getCollegeName();
+            if (isTextChanged(targetCollege, currentCollege)) {
+                throw invalid("LOCKED_ACADEMIC_FIELD",
+                        "College cannot be changed once your academic profile is verified.");
+            }
+            if (isTextChanged(targetBranch, profile.getBranch()) && isTextChanged(targetBranch, lockedBranch)) {
+                throw invalid("LOCKED_ACADEMIC_FIELD",
+                        "Branch cannot be changed once your academic profile is verified.");
+            }
+            targetCollege = currentCollege;
+            targetBranch = lockedBranch;
+        }
         profile.changePhoneNumber(phone);
         profile.updateCampusDetails(
-                details.collegeName(),
-                details.branch(),
+                targetCollege,
+                targetBranch,
                 details.headline(),
                 details.bio(),
                 details.location(),
@@ -280,6 +298,26 @@ public class AccountAccessService {
         accounts.flush();
         profiles.flush();
         return buildView(account, profile);
+    }
+
+    private String resolveLockedBranchIfVerified(UUID userId) {
+        String verifiedStudentBranch = studentRepository.findByUserIdWithDetails(userId)
+                .filter(s -> s.isActive() && s.getVerificationStatus() == StudentVerificationStatus.VERIFIED)
+                .map(s -> s.getDepartment().getName())
+                .orElse(null);
+        if (verifiedStudentBranch != null) {
+            return verifiedStudentBranch;
+        }
+        return facultyRepository.findByUserIdWithDetails(userId)
+                .filter(f -> f.isActive() && f.getVerificationStatus() == FacultyVerificationStatus.VERIFIED)
+                .map(f -> f.getDepartment().getName())
+                .orElse(null);
+    }
+
+    private static boolean isTextChanged(String candidate, String existing) {
+        String left = candidate == null ? "" : candidate.strip();
+        String right = existing == null ? "" : existing.strip();
+        return !left.equalsIgnoreCase(right);
     }
 
     @Transactional(readOnly = true)

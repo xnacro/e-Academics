@@ -84,6 +84,8 @@ export function ProfileTab({
   }))
 
   const role = resolveProfileRole(student, faculty)
+  const academicLocked =
+    student?.verificationStatus === 'VERIFIED' || faculty?.verificationStatus === 'VERIFIED'
   const displayCollege = profile.collegeName || ''
   const displayBranch =
     faculty?.departmentName ||
@@ -102,7 +104,7 @@ export function ProfileTab({
       username: profile.username || '',
       phoneNumber: profile.phoneNumber || '',
       collegeName: profile.collegeName || '',
-      branch: profile.branch || '',
+      branch: (academicLocked ? displayBranch : profile.branch) || '',
       headline: profile.headline || '',
       bio: profile.bio || '',
       location: profile.location || '',
@@ -365,9 +367,10 @@ export function ProfileTab({
             </label>
 
             <label className="form-label">
-              <span>College <em className="opt">Optional</em></span>
+              <span>College <em className="opt">{academicLocked ? 'Locked' : 'Optional'}</em></span>
               <select
                 className="select-box"
+                disabled={academicLocked}
                 value={form.collegeName}
                 onChange={(e) => setForm((f) => ({ ...f, collegeName: e.target.value }))}
               >
@@ -380,9 +383,10 @@ export function ProfileTab({
             </label>
 
             <label className="form-label">
-              <span>Branch <em className="opt">Optional</em></span>
+              <span>Branch <em className="opt">{academicLocked ? 'Locked' : 'Optional'}</em></span>
               <select
                 className="select-box"
+                disabled={academicLocked}
                 value={form.branch}
                 onChange={(e) => setForm((f) => ({ ...f, branch: e.target.value }))}
               >
@@ -394,6 +398,13 @@ export function ProfileTab({
               </select>
             </label>
           </div>
+
+          {academicLocked && (
+            <p className="campus-inline-note ok">
+              <Icon name="lock" />
+              <span>College, branch, session, roll &amp; registration numbers are locked after verification.</span>
+            </p>
+          )}
 
           <label className="form-label">
             <span>Headline <em className="opt">Optional</em></span>

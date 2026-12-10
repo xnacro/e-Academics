@@ -2131,6 +2131,12 @@
   color: #b91c1c;
 }
 
+.campus-inline-note.ok {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
 .campus-stat-item {
   display: inline-flex;
   align-items: center;
