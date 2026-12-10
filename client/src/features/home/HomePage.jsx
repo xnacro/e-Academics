@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import campusArt from '../../assets/campus.png'
 import { Icon } from '../../components/Icon'
 import { AvatarPreview } from '../auth/components/AvatarPreview'
-import { formatBranchShort, formatCollegeShort } from '../auth/data/campusOptions'
+import {
+  formatBranchShort,
+  formatCollegeShort,
+  resolveProfileCoverStyle,
+} from '../auth/data/campusOptions'
 import {
   FacultyAcademicPanel,
   FacultyCalendarPanel,
@@ -123,8 +127,10 @@ function resolveRoleBadge({ faculty, pendingFaculty, student }) {
 function WorkspaceSkeleton() {
   return (
     <div className="home-skeleton" aria-busy="true" aria-label="Loading campus workspace">
-      <div className="home-skeleton-hero">
-        <div className="home-skeleton-copy">
+      <div className="home-skeleton-showcase">
+        <div className="skel-banner" />
+        <div className="home-skeleton-showcase-body">
+          <div className="skel-avatar-dot" />
           <span className="skel-bar w-sm" />
           <span className="skel-bar w-lg" />
           <span className="skel-bar w-md" />
@@ -134,7 +140,6 @@ function WorkspaceSkeleton() {
             <span className="skel-pill" />
           </div>
         </div>
-        <div className="skel-polaroid" />
       </div>
       <div className="home-skeleton-card" />
       <div className="home-skeleton-tiles">
@@ -220,6 +225,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
     facultyData: { classes: [], sessions: [], timetable: [], departmentStudents: [] },
   })
   const onProfileUpdatedRef = useRef(onProfileUpdated)
+  const syncInFlightRef = useRef(false)
   const avatarTone = initialProfile?.avatarTone ?? 0
 
   useEffect(() => {
@@ -240,6 +246,8 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   )
 
   const reloadWorkspace = useCallback(async () => {
+    if (syncInFlightRef.current) return
+    syncInFlightRef.current = true
     try {
       const data = await fetchCampusWorkspace(token)
       setWorkspace({ loading: false, error: '', ...data })
@@ -252,8 +260,27 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
         loading: false,
         error: err.message || 'Unable to sync campus data.',
       }))
+    } finally {
+      syncInFlightRef.current = false
     }
   }, [token, avatarTone])
+
+  useEffect(() => {
+    if (!token) return undefined
+    const syncIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void reloadWorkspace()
+      }
+    }
+    const intervalId = setInterval(syncIfVisible, 15000)
+    window.addEventListener('focus', syncIfVisible)
+    document.addEventListener('visibilitychange', syncIfVisible)
+    return () => {
+      clearInterval(intervalId)
+      window.removeEventListener('focus', syncIfVisible)
+      document.removeEventListener('visibilitychange', syncIfVisible)
+    }
+  }, [token, reloadWorkspace])
 
   useEffect(() => {
     let active = true
@@ -312,6 +339,10 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   const roleBadge = useMemo(
     () => resolveRoleBadge({ faculty, pendingFaculty, student }),
     [faculty, pendingFaculty, student],
+  )
+  const coverStyle = useMemo(
+    () => resolveProfileCoverStyle(profile?.coverImageUrl),
+    [profile?.coverImageUrl],
   )
 
   const summaryStats = useMemo(() => {
@@ -640,10 +671,10 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
             <>
               {tab === 'home' && (
                 <div className="home-dashboard home-stagger" key={`home-${replayKey}`}>
-                  <section className="home-hero-grid home-reveal" aria-label="Welcome banner">
-                    <div className="home-hero-copy">
-                      <div className="home-kicker-row">
-                        <p className="home-greeting-kicker">{greeting}</p>
+                  <section className="home-hero-showcase home-reveal" aria-label="Welcome banner">
+                    <div className="home-hero-banner" style={coverStyle}>
+                      <div className="campus-profile-cover-grid" aria-hidden="true" />
+                      <div className="campus-profile-cover-bar">
                         <button
                           type="button"
                           className={`home-role-badge tone-${roleBadge.tone}`}
@@ -653,44 +684,11 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                           <Icon name={roleBadge.icon} />
                           <span>{roleBadge.label}</span>
                         </button>
-                      </div>
-                      <h1 className="home-greeting-title">
-                        <span className="home-highlight-wrap">
-                          <span className="home-highlight">{firstName}</span>
-                        </span>{' '}
-                        <span className="wave-hand" aria-hidden="true">👋</span>
-                      </h1>
-                      <p className="home-hero-subtitle">{subtitle}</p>
-                      <div className="home-identity-strip">
-                        <span className="id-chip">
-                          <Icon name="building" />
-                          <span>{collegeShort}</span>
-                        </span>
-                        <span className="id-chip">
-                          <Icon name="cap" />
-                          <span>{branchShort}</span>
-                        </span>
-                        {faculty && (
-                          <span className="id-chip dark">
-                            {faculty.employeeCode || faculty.departmentCode}
-                          </span>
-                        )}
-                        {pendingFaculty && (
-                          <span className="id-chip dark">{pendingFaculty.employeeCode}</span>
-                        )}
-                        {student && (
-                          <span className="id-chip dark">
-                            Session {shortBatch(student.batchLabel)}
-                          </span>
-                        )}
-                        {!faculty && !pendingFaculty && !student && profile?.username && (
-                          <span className="id-chip dark">@{profile.username}</span>
-                        )}
                         <button
                           type="button"
-                          className="id-chip id-chip-action"
+                          className="cover-edit-fab"
                           onClick={() => openTab('profile')}
-                          title="View full campus profile"
+                          title="Open dedicated profile page"
                         >
                           <span>Full Profile</span>
                           <Icon name="arrow" />
@@ -698,29 +696,94 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      className="home-polaroid"
-                      onClick={() => openTab('profile')}
-                      title="Open dedicated profile page"
-                    >
-                      <span className="home-tape" aria-hidden="true" />
-                      <div className="home-polaroid-frame">
-                        <img src={campusArt} alt={`${collegeShort} campus`} />
+                    <div className="home-hero-showcase-body">
+                      <div className="home-hero-copy">
+                        <div className="home-hero-overlap-row">
+                          <button
+                            type="button"
+                            className="home-hero-avatar-ring"
+                            onClick={() => openTab('profile')}
+                            title="Open dedicated profile page"
+                          >
+                            <AvatarPreview
+                              avatarUrl={profile?.avatarUrl}
+                              displayName={profile?.displayName || profile?.username}
+                              tone={profile?.avatarTone ?? 0}
+                              size="lg"
+                            />
+                          </button>
+
+                          <button
+                            type="button"
+                            className="home-mobile-sticker"
+                            onClick={() => openTab('profile')}
+                            title="Open campus card"
+                          >
+                            <img src={campusArt} alt="" />
+                            <span>{collegeShort}</span>
+                          </button>
+                        </div>
+
+                        <p className="home-greeting-kicker">{greeting}</p>
+                        <h1 className="home-greeting-title">
+                          <span className="home-highlight-wrap">
+                            <span className="home-highlight">{firstName}</span>
+                          </span>{' '}
+                          <span className="wave-hand" aria-hidden="true">👋</span>
+                        </h1>
+                        <p className="home-hero-subtitle">{subtitle}</p>
+                        <div className="home-identity-strip">
+                          <span className="id-chip">
+                            <Icon name="building" />
+                            <span>{collegeShort}</span>
+                          </span>
+                          <span className="id-chip">
+                            <Icon name="cap" />
+                            <span>{branchShort}</span>
+                          </span>
+                          {faculty && (
+                            <span className="id-chip dark">
+                              {faculty.departmentCode} · Faculty
+                            </span>
+                          )}
+                          {pendingFaculty && (
+                            <span className="id-chip dark">{pendingFaculty.departmentCode} · Pending</span>
+                          )}
+                          {student && (
+                            <span className="id-chip dark">
+                              Session {shortBatch(student.batchLabel)}
+                            </span>
+                          )}
+                          {!faculty && !pendingFaculty && !student && profile?.username && (
+                            <span className="id-chip dark">@{profile.username}</span>
+                          )}
+                        </div>
                       </div>
-                      <div className="home-polaroid-caption">
-                        <strong>{collegeShort}</strong>
-                        <span>
-                          {student
-                            ? `@${profile?.username || 'campus'} · ${shortBatch(student.batchLabel)}`
-                            : faculty
-                              ? `@${profile?.username || 'faculty'} · ${faculty.departmentCode}`
-                              : pendingFaculty
-                                ? `@${profile?.username || 'campus'} · Pending`
-                                : `@${profile?.username || 'campus'}`}
-                        </span>
-                      </div>
-                    </button>
+
+                      <button
+                        type="button"
+                        className="home-polaroid home-hero-polaroid-pin"
+                        onClick={() => openTab('profile')}
+                        title="Open dedicated profile page"
+                      >
+                        <span className="home-tape" aria-hidden="true" />
+                        <div className="home-polaroid-frame">
+                          <img src={campusArt} alt={`${collegeShort} campus`} />
+                        </div>
+                        <div className="home-polaroid-caption">
+                          <strong>{collegeShort}</strong>
+                          <span>
+                            {student
+                              ? `@${profile?.username || 'campus'} · ${shortBatch(student.batchLabel)}`
+                              : faculty
+                                ? `@${profile?.username || 'faculty'} · ${faculty.departmentCode}`
+                                : pendingFaculty
+                                  ? `@${profile?.username || 'campus'} · Pending`
+                                  : `@${profile?.username || 'campus'}`}
+                          </span>
+                        </div>
+                      </button>
+                    </div>
                   </section>
 
                   {faculty && (
@@ -865,7 +928,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                     <div className="home-classes-list">
                       {todayClasses.length === 0 ? (
                         <p className="campus-subtext">
-                          No live or scheduled classes today. Check Calendar for the full weekly routine.
+                          No classes today · Open Calendar for routine.
                         </p>
                       ) : (
                         todayClasses.map((item) => (

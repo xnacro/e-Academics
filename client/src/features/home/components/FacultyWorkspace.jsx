@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../../../components/Icon'
 import { normalizeBatchSession } from '../../auth/data/campusOptions'
+import {
+  attendanceStatusTone,
+  formatAttendanceStatus,
+  formatClassMode,
+  formatTimeRange,
+} from '../utils/campusFormat'
 import { BatchSessionField } from './BatchSessionField'
 import {
   cancelAttendanceSession,
@@ -29,11 +35,6 @@ function defaultWindowTimes() {
   const endHour = (now.getHours() + 1) % 24
   const end = endHour === 0 ? '23:59' : `${pad(endHour)}:00`
   return { start, end }
-}
-
-function formatTimeRange(start, end) {
-  const short = (value) => (value ? String(value).slice(0, 5) : '--:--')
-  return `${short(start)} - ${short(end)}`
 }
 
 function FacultyCreateSubjectForm({
@@ -310,7 +311,10 @@ export function FacultyLivePanel({
         setOtpBySession((prev) => ({ ...prev, [created.id]: created.generatedOtp }))
       }
       setSelectedOpenId(created.id)
-      setFeedback({ type: 'success', message: `Started ${created.subjectName} (${created.classModeLabel}). Share OTP ${created.generatedOtp} with your class.` })
+      setFeedback({
+        type: 'success',
+        message: `Started ${created.subjectName} (${formatClassMode(created.classModeLabel)}). Share OTP ${created.generatedOtp} with your class.`,
+      })
       await onReload()
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
@@ -436,16 +440,31 @@ export function FacultyLivePanel({
 
       {activeSession && (
         <div className="bento-card campus-live-card">
-          <div className="home-section-head">
-            <div>
-              <span className="bento-eyebrow">
-                LIVE FACULTY SESSION · {activeSession.classModeLabel.toUpperCase()}
-              </span>
+          <div className="home-section-head faculty-live-head">
+            <div className="faculty-live-meta">
+              <div className="campus-meta-pills" style={{ marginBottom: 6 }}>
+                <span className="campus-pill live">
+                  <span className="live-dot-pulse" aria-hidden="true" />
+                  Live · {formatClassMode(activeSession.classModeLabel)}
+                </span>
+              </div>
               <h3>{activeSession.subjectName}</h3>
-              <p className="campus-subtext">
-                {formatTimeRange(activeSession.scheduledStart, activeSession.scheduledEnd)} ·{' '}
-                {activeSession.roomLabel || 'Room TBA'} · {activeSession.topicCovered || 'Attendance Open'}
-              </p>
+              <div className="campus-meta-pills">
+                <span className="campus-meta-chip">
+                  <Icon name="calendar" />
+                  {formatTimeRange(activeSession.scheduledStart, activeSession.scheduledEnd)}
+                </span>
+                <span className="campus-meta-chip">
+                  <Icon name="mapPin" />
+                  {activeSession.roomLabel || 'Room TBA'}
+                </span>
+                {activeSession.topicCovered && (
+                  <span className="campus-meta-chip">
+                    <Icon name="book" />
+                    {activeSession.topicCovered}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="campus-otp-display">
               <span>LIVE OTP</span>
@@ -459,7 +478,7 @@ export function FacultyLivePanel({
           </div>
 
           {openSessions.length > 1 && (
-            <div className="campus-chip-row" style={{ marginBottom: 10 }}>
+            <div className="campus-chip-row">
               {openSessions.map((s) => (
                 <button
                   key={s.id}
@@ -480,16 +499,16 @@ export function FacultyLivePanel({
               disabled={busyKey === 'otp'}
               onClick={() => handleRegenerateOtp(activeSession.id)}
             >
-              {busyKey === 'otp' ? 'Refreshing OTP…' : 'Generate Fresh OTP'}
+              <Icon name="refresh" />
+              {busyKey === 'otp' ? 'Refreshing…' : 'Fresh OTP'}
             </button>
 
-            <div className="campus-inline-group">
+            <div className="campus-inline-group faculty-headcount-group">
               <input
-                className="solo-input campus-mono"
+                className="solo-input campus-mono faculty-headcount-input"
                 type="number"
                 min={0}
-                style={{ width: 130 }}
-                placeholder="Headcount"
+                placeholder="Count"
                 value={headcountInput}
                 onChange={(e) => setHeadcountInput(e.target.value)}
               />
@@ -499,7 +518,8 @@ export function FacultyLivePanel({
                 disabled={busyKey === 'headcount' || headcountInput === ''}
                 onClick={() => handleSaveHeadcount(activeSession.id)}
               >
-                Save Headcount
+                <Icon name="users" />
+                Save
               </button>
             </div>
 
@@ -509,7 +529,8 @@ export function FacultyLivePanel({
               disabled={busyKey === 'close'}
               onClick={() => handleCloseSession(activeSession.id)}
             >
-              {busyKey === 'close' ? 'Closing…' : 'Close & Reconcile'}
+              <Icon name="check" />
+              {busyKey === 'close' ? 'Closing…' : 'Close Session'}
             </button>
 
             <button
@@ -522,30 +543,30 @@ export function FacultyLivePanel({
             </button>
           </div>
 
-          <label className="campus-check-row" style={{ marginTop: 8 }}>
+          <label className="campus-check-row">
             <input
               type="checkbox"
               checked={markAbsentOnClose}
               onChange={(e) => setMarkAbsentOnClose(e.target.checked)}
             />
-            <span>Mark enrolled students who did not submit as ABSENT when closing</span>
+            <span>Mark absentees on close</span>
           </label>
 
           {reconciliation && (
             <div className="campus-stats-strip">
-              <span>Present: <strong>{reconciliation.presentCount}</strong></span>
-              <span>Pending Verification: <strong>{reconciliation.pendingVerificationCount}</strong></span>
-              <span>Override: <strong>{reconciliation.manualOverrideCount}</strong></span>
-              <span>
-                Headcount: <strong>{reconciliation.physicalHeadcount ?? '—'}</strong>
-                {reconciliation.headcountVariance !== null ? ` (Variance ${reconciliation.headcountVariance})` : ''}
+              <span className="campus-stat-item"><Icon name="check" /> Present: <strong>{reconciliation.presentCount}</strong></span>
+              <span className="campus-stat-item"><Icon name="shieldCheck" /> Pending: <strong>{reconciliation.pendingVerificationCount}</strong></span>
+              <span className="campus-stat-item"><Icon name="edit" /> Override: <strong>{reconciliation.manualOverrideCount}</strong></span>
+              <span className="campus-stat-item">
+                <Icon name="users" /> Count: <strong>{reconciliation.physicalHeadcount ?? '—'}</strong>
+                {reconciliation.headcountVariance !== null ? ` (${reconciliation.headcountVariance > 0 ? '+' : ''}${reconciliation.headcountVariance})` : ''}
               </span>
             </div>
           )}
 
-          <div className="campus-history-list" style={{ marginTop: 12 }}>
+          <div className="campus-history-list">
             {records.length === 0 ? (
-              <p className="campus-subtext">Waiting for students to submit OTP + GPS…</p>
+              <p className="campus-subtext">Waiting for student OTP check-ins…</p>
             ) : (
               records.map((rec) => (
                 <div key={rec.id} className="campus-history-row">
@@ -556,43 +577,36 @@ export function FacultyLivePanel({
                     </span>
                     <div className="campus-subtext">
                       {rec.departmentCode} · {rec.batchLabel} ·{' '}
-                      {rec.distanceFromCampusMeters != null ? `${Math.round(rec.distanceFromCampusMeters)}m` : 'Manual'} ·{' '}
-                      Student: {rec.studentVerificationStatus}
+                      {rec.distanceFromCampusMeters != null ? `${Math.round(rec.distanceFromCampusMeters)}m` : 'Manual'}
                     </div>
                   </div>
 
                   <div className="campus-inline-group">
-                    <span
-                      className={`campus-pill ${
-                        rec.status === 'PRESENT' || rec.status === 'MANUAL_OVERRIDE'
-                          ? 'ok'
-                          : rec.status === 'PENDING_VERIFICATION'
-                            ? 'warn'
-                            : 'danger'
-                      }`}
-                    >
-                      {rec.status}
+                    <span className={`campus-pill ${attendanceStatusTone(rec.status)}`}>
+                      {formatAttendanceStatus(rec.status)}
                     </span>
 
                     {rec.studentVerificationStatus !== 'VERIFIED' && (
                       <button
                         type="button"
-                        className="pill-btn primary"
+                        className="pill-btn primary compact"
                         disabled={busyKey === `verify-${rec.studentId}`}
                         onClick={() => handleVerifyFromLive(rec.studentId)}
                       >
-                        Verify Student
+                        <Icon name="shieldCheck" />
+                        Verify
                       </button>
                     )}
 
                     {rec.status !== 'PRESENT' && (
                       <button
                         type="button"
-                        className="pill-btn secondary"
+                        className="pill-btn secondary compact"
                         disabled={busyKey === `ov-${rec.studentId}-PRESENT`}
                         onClick={() => handleQuickOverride(activeSession.id, rec.studentId, 'PRESENT')}
                       >
-                        Mark Present
+                        <Icon name="check" />
+                        Present
                       </button>
                     )}
                   </div>
@@ -717,7 +731,7 @@ export function FacultyLivePanel({
                     checked={sessionForm.addToRoutine}
                     onChange={(e) => setSessionForm((f) => ({ ...f, addToRoutine: e.target.checked }))}
                   />
-                  <span>Save this regular class slot to my weekly routine automatically</span>
+                  <span>Add regular slot to routine</span>
                 </label>
               )}
 
@@ -727,12 +741,13 @@ export function FacultyLivePanel({
                   checked={sessionForm.useCurrentGps}
                   onChange={(e) => setSessionForm((f) => ({ ...f, useCurrentGps: e.target.checked }))}
                 />
-                <span>Use my current GPS location as the geofence center (uses campus default if unchecked)</span>
+                <span>Use my current GPS as geofence</span>
               </label>
 
               <div className="profile-actions-row">
                 <button type="submit" className="pill-btn primary" disabled={busyKey === 'start'}>
-                  {busyKey === 'start' ? 'Starting Session…' : 'Start Live OTP Session'}
+                  <Icon name="sparkles" />
+                  {busyKey === 'start' ? 'Starting…' : 'Start OTP Session'}
                 </button>
               </div>
             </>
@@ -915,16 +930,17 @@ export function FacultyAcademicPanel({
                     <>
                       <button
                         type="button"
-                        className="pill-btn primary"
+                        className="pill-btn primary compact"
                         disabled={busyKey === `st-${s.id}`}
                         onClick={() => handleVerify(s, true)}
                       >
+                        <Icon name="check" />
                         Verify
                       </button>
                       {s.verificationStatus === 'PENDING' && (
                         <button
                           type="button"
-                          className="pill-btn danger-soft"
+                          className="pill-btn danger-soft compact"
                           disabled={busyKey === `st-${s.id}`}
                           onClick={() => handleVerify(s, false)}
                         >
@@ -935,10 +951,11 @@ export function FacultyAcademicPanel({
                   )}
                   <button
                     type="button"
-                    className="pill-btn secondary"
+                    className="pill-btn secondary compact"
                     disabled={busyKey === `logs-${s.id}`}
                     onClick={() => openLogs(s)}
                   >
+                    <Icon name="fileText" />
                     Logs
                   </button>
                 </div>
@@ -951,8 +968,8 @@ export function FacultyAcademicPanel({
       <div className="bento-card">
         <div className="home-section-head">
           <div>
-            <h3>Session Reports &amp; CSV Export ({sessions.length})</h3>
-            <p className="campus-subtext">CSV rows include Normal (Regular) vs Extra class mode, Roll No, and Registration No.</p>
+            <h3>Session Reports ({sessions.length})</h3>
+            <p className="campus-subtext">Includes Normal vs Extra class mode</p>
           </div>
           <button
             type="button"
@@ -960,7 +977,8 @@ export function FacultyAcademicPanel({
             disabled={busyKey === 'csv'}
             onClick={handleDownloadCsv}
           >
-            {busyKey === 'csv' ? 'Downloading…' : 'Download Excel CSV'}
+            <Icon name="fileText" />
+            {busyKey === 'csv' ? 'Exporting…' : 'Export CSV'}
           </button>
         </div>
 
@@ -971,7 +989,7 @@ export function FacultyAcademicPanel({
             sessions.slice(0, 10).map((s) => (
               <div key={s.id} className="campus-history-row">
                 <div>
-                  <strong>{s.subjectName}</strong> · <span className="campus-tag">{s.classModeLabel}</span>
+                  <strong>{s.subjectName}</strong> · <span className="campus-tag">{formatClassMode(s.classModeLabel)}</span>
                   <div className="campus-subtext">
                     {s.sessionDate} · {formatTimeRange(s.scheduledStart, s.scheduledEnd)} · {s.roomLabel || 'No room'}
                   </div>

@@ -467,7 +467,7 @@ export function ProfileTab({
                 <p className="campus-profile-bio-text">{profile.bio}</p>
               ) : (
                 <p className="campus-subtext">
-                  Add a short LinkedIn/Instagram-style bio with your skills, coursework, clubs, or projects so faculty and peers know what you are working on.
+                  Share skills, coursework, clubs, or projects.
                 </p>
               )}
             </div>
@@ -480,13 +480,12 @@ export function ProfileTab({
                     <h3>Session &amp; Program</h3>
                   </div>
                   <span
-                    className={`campus-pill ${
-                      student.verificationStatus === 'VERIFIED'
+                    className={`campus-pill ${student.verificationStatus === 'VERIFIED'
                         ? 'ok'
                         : student.verificationStatus === 'REJECTED'
                           ? 'danger'
                           : 'warn'
-                    }`}
+                      }`}
                   >
                     {student.verificationStatus}
                   </span>
@@ -545,13 +544,12 @@ export function ProfileTab({
                     <h3>Teaching Assignment</h3>
                   </div>
                   <span
-                    className={`campus-pill ${
-                      faculty.verificationStatus === 'VERIFIED'
+                    className={`campus-pill ${faculty.verificationStatus === 'VERIFIED'
                         ? 'ok'
                         : faculty.verificationStatus === 'REJECTED'
                           ? 'danger'
                           : 'warn'
-                    }`}
+                      }`}
                   >
                     {faculty.verificationStatus || 'VERIFIED'}
                   </span>

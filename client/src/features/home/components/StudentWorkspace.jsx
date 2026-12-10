@@ -6,21 +6,18 @@ import {
   joinClassByCode,
   markAttendance,
 } from '../services/campusApi'
+import {
+  attendanceStatusTone,
+  formatAttendanceStatus,
+  formatClassMode,
+  formatTimeRange,
+  shortBatch,
+} from '../utils/campusFormat'
 import { RoleOnboardingCard } from './RoleOnboardingCard'
 import { StudentEnrollmentCard } from './StudentEnrollmentCard'
 
 const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
 const SUBJECT_TONES = ['blue', 'purple', 'amber']
-
-function formatTimeRange(start, end) {
-  const short = (value) => (value ? String(value).slice(0, 5) : '--:--')
-  return `${short(start)} - ${short(end)}`
-}
-
-function shortBatch(batchLabel) {
-  if (!batchLabel || batchLabel.length !== 9) return batchLabel || ''
-  return `${batchLabel.slice(0, 4)}-${batchLabel.slice(7, 9)}`
-}
 
 export function StudentLiveSessionsCard({
   token,
@@ -86,15 +83,16 @@ export function StudentLiveSessionsCard({
 
           <div className="campus-live-idle-body">
             <div className="campus-live-head-row">
-              <h3>No live roll call right now</h3>
+              <h3>No live roll call</h3>
               <span className={`campus-pill ${isPending ? 'warn' : 'live'}`}>
+                <Icon name={isPending ? 'shieldCheck' : 'sparkles'} />
                 {isPending ? 'Provisional' : 'Radar On'}
               </span>
             </div>
             <p className="campus-live-desc">
               {isPending
-                ? `Live attendance prompts for ${branchShort} appear here automatically. Your check-ins still save and confirm once faculty verifies you.`
-                : `Live OTP + GPS attendance prompts for ${branchShort} appear here as soon as faculty opens class.`}
+                ? `${branchShort} · Provisional check-ins auto-save until verified.`
+                : `${branchShort} · Live OTP prompts appear here automatically.`}
             </p>
           </div>
         </div>
@@ -106,17 +104,19 @@ export function StudentLiveSessionsCard({
     <div className="bento-card campus-live-card">
       <div className="home-section-head">
         <div>
-          <span className="bento-eyebrow">LIVE PULSE · {branchShort} · {sessionShort}</span>
           <h3>Ongoing Attendance</h3>
+          <p className="campus-subtext">{branchShort} · {sessionShort}</p>
         </div>
         <span className={`campus-pill ${openSessions.length > 0 ? 'live' : ''}`}>
-          {openSessions.length > 0 ? `${openSessions.length} Live Now` : 'Standby'}
+          {openSessions.length > 0 && <span className="live-dot-pulse" aria-hidden="true" />}
+          {openSessions.length > 0 ? `${openSessions.length} Live` : 'Standby'}
         </span>
       </div>
 
-      {student.verificationStatus === 'PENDING' && openSessions.length > 0 && (
-        <p className="campus-notice warn">
-          Provisional mode active — your check-in auto-confirms once faculty verifies you.
+      {student.verificationStatus === 'PENDING' && openSessions.length > 0 && !feedback && (
+        <p className="campus-inline-note warn">
+          <Icon name="shieldCheck" />
+          <span>Provisional check-in · Auto-confirms after approval</span>
         </p>
       )}
 
@@ -130,32 +130,51 @@ export function StudentLiveSessionsCard({
         <div className="campus-stack">
           {openSessions.map((session) => {
             const existing = markedBySession.get(session.id)
-            const isOpen = selectedSessionId === session.id || (!existing && openSessions.length === 1)
+            const singleSession = !existing && openSessions.length === 1
+            const isOpen = selectedSessionId === session.id || singleSession
             return (
               <div key={session.id} className="campus-session-box">
                 <div className="campus-session-top">
-                  <div>
+                  <div className="campus-session-title-wrap">
                     <strong>{session.subjectName}</strong>
-                    <div className="campus-subtext">
-                      {session.facultyDisplayName} · {formatTimeRange(session.scheduledStart, session.scheduledEnd)} ·{' '}
-                      {session.roomLabel || 'Classroom'} · <span className="campus-tag">{session.classModeLabel}</span>
+                    <div className="campus-meta-pills">
+                      <span className="campus-meta-chip">
+                        <Icon name="user" />
+                        {session.facultyDisplayName}
+                      </span>
+                      <span className="campus-meta-chip">
+                        <Icon name="calendar" />
+                        {formatTimeRange(session.scheduledStart, session.scheduledEnd)}
+                      </span>
+                      <span className="campus-meta-chip">
+                        <Icon name="mapPin" />
+                        {session.roomLabel || 'Room TBA'}
+                      </span>
+                      <span className="campus-tag">{formatClassMode(session.classModeLabel)}</span>
                     </div>
                   </div>
                   {existing ? (
-                    <span className={`campus-pill ${existing.status === 'PRESENT' ? 'ok' : 'warn'}`}>
-                      {existing.status}
+                    <span className={`campus-pill ${attendanceStatusTone(existing.status)}`}>
+                      <Icon name={existing.status === 'PRESENT' ? 'check' : 'shieldCheck'} />
+                      {formatAttendanceStatus(existing.status)}
+                    </span>
+                  ) : singleSession ? (
+                    <span className="campus-pill live">
+                      <Icon name="lock" />
+                      OTP
                     </span>
                   ) : (
                     <button
                       type="button"
-                      className="pill-btn primary"
+                      className="pill-btn secondary compact"
                       onClick={() => {
-                        setSelectedSessionId(session.id)
+                        setSelectedSessionId(isOpen ? null : session.id)
                         setOtp('')
                         setFeedback(null)
                       }}
                     >
-                      Mark Attendance
+                      <Icon name="lock" />
+                      {isOpen ? 'Hide' : 'Enter OTP'}
                     </button>
                   )}
                 </div>
@@ -163,18 +182,20 @@ export function StudentLiveSessionsCard({
                 {!existing && isOpen && (
                   <form className="campus-otp-row" onSubmit={(e) => submitMark(e, session.id)}>
                     <input
-                      className="solo-input campus-mono"
+                      className="solo-input campus-mono campus-otp-input"
                       type="text"
                       inputMode="numeric"
+                      autoComplete="one-time-code"
                       pattern="[0-9]{6}"
                       maxLength={6}
                       required
-                      placeholder="Enter 6-digit OTP"
+                      placeholder="6-digit OTP"
                       value={otp}
                       onChange={(e) => setOtp(e.target.value.replace(/\D+/g, '').slice(0, 6))}
                     />
                     <button type="submit" className="pill-btn primary" disabled={busyId === session.id}>
-                      {busyId === session.id ? 'Checking GPS & OTP…' : 'Submit OTP + GPS'}
+                      <Icon name={busyId === session.id ? 'mapPin' : 'shieldCheck'} />
+                      {busyId === session.id ? 'Verifying…' : 'Verify & Check In'}
                     </button>
                   </form>
                 )}
@@ -262,7 +283,7 @@ export function StudentAcademicPanel({
             <div className="home-section-head">
               <div>
                 <h3>Subject Attendance</h3>
-                <p className="campus-subtext">Real-time attendance percentage recorded across your classes.</p>
+                <p className="campus-subtext">Recorded attendance across classes</p>
               </div>
             </div>
 
@@ -306,12 +327,13 @@ export function StudentAcademicPanel({
                   type="text"
                   maxLength={20}
                   required
-                  placeholder="Enter join code (e.g. CL-AB12)"
+                  placeholder="Join code (e.g. CL-AB12)"
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 />
                 <button type="submit" className="pill-btn primary" disabled={joinBusy}>
-                  {joinBusy ? 'Joining…' : 'Join Class'}
+                  <Icon name="check" />
+                  {joinBusy ? 'Joining…' : 'Join'}
                 </button>
               </form>
               {joinMsg && (
@@ -346,19 +368,11 @@ export function StudentAcademicPanel({
                       <div>
                         <strong>{rec.subjectName}</strong>
                         <div className="campus-subtext">
-                          {rec.sessionDate} · {formatTimeRange(rec.scheduledStart, rec.scheduledEnd)} · {rec.classModeLabel}
+                          {rec.sessionDate} · {formatTimeRange(rec.scheduledStart, rec.scheduledEnd)} · {formatClassMode(rec.classModeLabel)}
                         </div>
                       </div>
-                      <span
-                        className={`campus-pill ${
-                          rec.status === 'PRESENT' || rec.status === 'MANUAL_OVERRIDE'
-                            ? 'ok'
-                            : rec.status === 'PENDING_VERIFICATION'
-                              ? 'warn'
-                              : 'danger'
-                        }`}
-                      >
-                        {rec.status}
+                      <span className={`campus-pill ${attendanceStatusTone(rec.status)}`}>
+                        {formatAttendanceStatus(rec.status)}
                       </span>
                     </div>
                   ))}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from '../../../components/Icon'
 import { normalizeBatchSession } from '../../auth/data/campusOptions'
 import { submitStudentEnrollment, updateStudentEnrollment } from '../services/campusApi'
 import { BatchSessionField } from './BatchSessionField'
@@ -119,8 +120,9 @@ export function StudentEnrollmentCard({
 
         {!locked && (
           <div className="profile-actions-row" style={{ marginTop: 14 }}>
-            <button type="button" className="pill-btn secondary" onClick={openEdit}>
-              Edit Roll / Reg No / Details
+            <button type="button" className="pill-btn secondary compact" onClick={openEdit}>
+              <Icon name="edit" />
+              Edit Details
             </button>
           </div>
         )}
@@ -132,11 +134,11 @@ export function StudentEnrollmentCard({
     <form className="bento-card campus-form" onSubmit={handleSubmit}>
       <div className="home-section-head">
         <div>
-          <h3>{student ? 'Update Student Academic Details' : 'Complete Your Student Enrollment'}</h3>
+          <h3>{student ? 'Edit Academic Details' : 'Student Setup'}</h3>
           <p className="campus-subtext">
             {student
-              ? 'Update your details and resubmit for faculty verification.'
-              : 'Link your college branch, semester, roll number, and registration number to join classes and mark live attendance.'}
+              ? 'Update details for faculty verification'
+              : 'Branch, batch & roll details for attendance'}
           </p>
         </div>
         {student && (

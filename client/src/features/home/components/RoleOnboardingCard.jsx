@@ -92,50 +92,43 @@ export function RoleOnboardingCard({
       <div className="bento-card campus-live-card">
         <div className="home-section-head">
           <div>
-            <span className="bento-eyebrow">FACULTY ACCESS REQUEST</span>
-            <h3>{rejected ? 'Faculty Request Rejected' : 'Pending Admin Verification'}</h3>
+            <h3>{rejected ? 'Faculty Request Rejected' : 'Pending Admin Approval'}</h3>
+            <p className="campus-subtext">{pendingFaculty.departmentCode} · {pendingFaculty.employeeCode}</p>
           </div>
           <span className={`campus-pill ${rejected ? 'danger' : 'warn'}`}>
-            {pendingFaculty.verificationStatus}
+            <Icon name={rejected ? 'lock' : 'shieldCheck'} />
+            {rejected ? 'Rejected' : 'Pending'}
           </span>
         </div>
 
-        <p className={`campus-notice ${rejected ? 'error' : 'warn'}`} style={{ marginBottom: 12 }}>
-          {rejected
-            ? `Your faculty request was rejected${pendingFaculty.verificationRemarks ? `: ${pendingFaculty.verificationRemarks}` : '.'} Update your details and resubmit, or withdraw to enroll as a student.`
-            : 'Faculty tools (creating classes, taking OTP attendance, and verifying students) stay locked until a Campus Admin approves your request.'}
+        <p className={`campus-inline-note ${rejected ? 'error' : 'warn'}`}>
+          <Icon name="lock" />
+          <span>
+            {rejected
+              ? pendingFaculty.verificationRemarks || 'Update details or switch to Student.'
+              : 'Faculty tools unlock once Campus Admin approves your request.'}
+          </span>
         </p>
 
-        <div className="bento-kv-list">
-          <div>
-            <span>Department</span>
-            <strong>{pendingFaculty.departmentName} ({pendingFaculty.departmentCode})</strong>
-          </div>
-          <div>
-            <span>Employee Code</span>
-            <strong className="campus-mono">{pendingFaculty.employeeCode}</strong>
-          </div>
-          <div>
-            <span>Designation</span>
-            <strong>{pendingFaculty.designation}</strong>
-          </div>
+        <div className="campus-meta-pills">
+          <span className="campus-meta-chip"><Icon name="building" /> {pendingFaculty.departmentName}</span>
+          <span className="campus-meta-chip"><Icon name="user" /> {pendingFaculty.designation}</span>
           {pendingFaculty.verifiedByName && (
-            <div>
-              <span>Reviewed By</span>
-              <strong>{pendingFaculty.verifiedByName}</strong>
-            </div>
+            <span className="campus-meta-chip"><Icon name="shieldCheck" /> {pendingFaculty.verifiedByName}</span>
           )}
         </div>
 
-        {error && <p className="campus-notice error" role="alert" style={{ marginTop: 10 }}>{error}</p>}
-        {notice && <p className="dash-banner success" style={{ marginTop: 10 }}>{notice}</p>}
+        {error && <p className="campus-notice error" role="alert">{error}</p>}
+        {notice && <p className="dash-banner success">{notice}</p>}
 
-        <div className="profile-actions-row" style={{ marginTop: 14 }}>
-          <button type="button" className="pill-btn secondary" disabled={busy} onClick={openFacultyEdit}>
-            Edit Request
+        <div className="profile-actions-row">
+          <button type="button" className="pill-btn secondary compact" disabled={busy} onClick={openFacultyEdit}>
+            <Icon name="edit" />
+            Edit
           </button>
-          <button type="button" className="pill-btn danger-soft" disabled={busy} onClick={handleCancelFacultyRequest}>
-            {busy ? 'Cancelling…' : 'Cancel & Switch to Student'}
+          <button type="button" className="pill-btn danger-soft compact" disabled={busy} onClick={handleCancelFacultyRequest}>
+            <Icon name="cap" />
+            {busy ? 'Switching…' : 'Switch to Student'}
           </button>
         </div>
       </div>
@@ -147,15 +140,16 @@ export function RoleOnboardingCard({
       <div className="bento-card campus-live-card">
         <div className="home-section-head">
           <div>
-            <span className="bento-eyebrow">STEP 1 · SELECT YOUR CAMPUS ROLE</span>
-            <h3>Are you a Student or a Faculty Member?</h3>
-            <p className="campus-subtext">
-              Choose your role to set up your academic profile. Faculty requests require Campus Admin verification before access unlocks.
-            </p>
+            <h3>Choose Your Campus Role</h3>
+            <p className="campus-subtext">Pick one to unlock attendance &amp; timetable</p>
           </div>
+          <span className="campus-pill live">
+            <Icon name="sparkles" />
+            Setup
+          </span>
         </div>
 
-        <div className="campus-grid-2" style={{ marginTop: 14 }}>
+        <div className="campus-grid-2">
           <button
             type="button"
             className="campus-role-option"
@@ -165,8 +159,8 @@ export function RoleOnboardingCard({
               <Icon name="cap" />
             </span>
             <div>
-              <strong>I am a Student</strong>
-              <p>Submit Roll Number, Registration Number, Branch &amp; Semester to mark attendance.</p>
+              <strong>Student</strong>
+              <p>Join classes &amp; mark OTP attendance</p>
             </div>
           </button>
 
@@ -182,8 +176,8 @@ export function RoleOnboardingCard({
               <Icon name="clipboard" />
             </span>
             <div>
-              <strong>I am a Faculty Member</strong>
-              <p>Request professor verification with Employee Code &amp; Department for Admin approval.</p>
+              <strong>Faculty</strong>
+              <p>Take OTP roll call · Admin verified</p>
             </div>
           </button>
         </div>
