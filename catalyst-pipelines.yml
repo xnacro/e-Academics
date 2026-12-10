@@ -1,0 +1,75 @@
+version: 1.0
+
+pipeline-when:
+  equal:
+    - << event.ref >>
+    - refs/heads/main
+
+images:
+  maven:
+    image: maven:3.9.13-eclipse-temurin-21
+    auth:
+      username: << env.DOCKER_USER >>
+      password: << env.DOCKER_PASS >>
+
+jobs:
+
+  unit-test:
+    steps:
+      - mvn -B -f server/pom.xml test
+
+  package:
+    steps:
+      - mvn -B -f server/pom.xml clean package -DskipTests=true
+
+      - >-
+        JAR_FILE="$(find server/target -maxdepth 1 -type f -name '*.jar' ! -name '*.original' | head -n 1)";
+        test -n "$JAR_FILE";
+        mkdir -p pipeline-artifacts;
+        cp "$JAR_FILE" pipeline-artifacts/SNAPSHOT.jar
+
+    artifacts:
+      upload:
+        - type: file
+          name: SNAPSHOT.jar
+          file: pipeline-artifacts/SNAPSHOT.jar
+          location: stratus://<< env.BUCKET_NAME >>/
+
+  catalyst-deploy:
+    when:
+      equal:
+        - << status.build.package >>
+        - success
+
+    steps:
+      - npm install -g zcatalyst-cli@beta
+
+      - >-
+        catalyst deploy appsail --name e-academics-backend
+        --build-path "/catalyst/SNAPSHOT.jar"
+        --stack java21 --platform javase
+        --command "sh -c 'java -jar SNAPSHOT.jar
+        --server.port=\${X_ZOHO_CATALYST_LISTEN_PORT}'"
+        --verbose
+
+    artifacts:
+      download:
+        - type: file
+          name: SNAPSHOT.jar
+          file: /SNAPSHOT.jar
+          location: stratus://<< env.BUCKET_NAME >>/
+
+stages:
+  - name: test
+    image: maven
+    jobs:
+      - unit-test
+
+  - name: build
+    image: maven
+    jobs:
+      - package
+
+  - name: deploy
+    jobs:
+      - catalyst-deploy
