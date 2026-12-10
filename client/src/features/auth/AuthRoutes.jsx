@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AuthLayout } from '../../layouts/AuthLayout'
-import { ADMIN_RETURN_KEY, AdminLoginScreen } from '../admin/components/AdminLoginScreen'
+import { AdminLoginScreen } from '../admin/components/AdminLoginScreen'
 import { AdminPage } from '../admin/pages/AdminPage'
 import { HomePage } from '../home/HomePage'
 import { useGoogleSession } from './hooks/useGoogleSession'
@@ -11,6 +11,7 @@ import { loadProfile } from './services/accountApi'
 import './auth.css'
 
 const TOKEN_STORAGE_KEY = 'eacademics.auth.token'
+const ADMIN_TOKEN_STORAGE_KEY = 'eacademics.admin.token'
 
 function subscribe(listener) {
   window.addEventListener('hashchange', listener)
@@ -18,45 +19,58 @@ function subscribe(listener) {
 }
 const currentRoute = () => window.location.hash
 
-function readStoredToken() {
+function readStorage(key) {
   try {
-    return sessionStorage.getItem(TOKEN_STORAGE_KEY) || ''
+    return sessionStorage.getItem(key) || ''
   } catch {
     return ''
   }
 }
 
-function writeStoredToken(token) {
+function writeStorage(key, token) {
   try {
-    if (token) sessionStorage.setItem(TOKEN_STORAGE_KEY, token)
-    else sessionStorage.removeItem(TOKEN_STORAGE_KEY)
+    if (token) sessionStorage.setItem(key, token)
+    else sessionStorage.removeItem(key)
   } catch {
     // Ignore storage errors in restricted browsing modes.
   }
 }
 
-export function AuthRoutes() {
+function AdminRoutes() {
+  const [adminSession, setAdminSession] = useState(() => {
+    const saved = readStorage(ADMIN_TOKEN_STORAGE_KEY)
+    return saved ? { token: saved, initialAccess: null } : null
+  })
+
+  function handleAdminLogin(auth) {
+    writeStorage(ADMIN_TOKEN_STORAGE_KEY, auth.accessToken)
+    setAdminSession({ token: auth.accessToken, initialAccess: auth.admin || null })
+  }
+
+  function handleAdminSignOut() {
+    writeStorage(ADMIN_TOKEN_STORAGE_KEY, '')
+    setAdminSession(null)
+  }
+
+  if (adminSession) {
+    return (
+      <AdminPage
+        token={adminSession.token}
+        initialAccess={adminSession.initialAccess}
+        onSignOut={handleAdminSignOut}
+      />
+    )
+  }
+  return <AdminLoginScreen onLogin={handleAdminLogin}/>
+}
+
+function CampusRoutes() {
   const route = useSyncExternalStore(subscribe, currentRoute)
   const { session, retryProfile, dismiss } = useGoogleSession()
-  const [isAdminRoute] = useState(() => {
-    if (window.location.pathname.replace(/\/+$/, '') === '/e-apple') {
-      return true
-    }
-    try {
-      if (sessionStorage.getItem(ADMIN_RETURN_KEY) === '1') {
-        sessionStorage.removeItem(ADMIN_RETURN_KEY)
-        window.history.replaceState(null, '', '/e-apple' + window.location.hash)
-        return true
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return false
-  })
   const [completed, setCompleted] = useState(null)
   const [restored, setRestored] = useState(() => {
     const hasCallback = ['#google-complete', '#google-failed'].includes(window.location.hash)
-    const savedToken = !hasCallback ? readStoredToken() : ''
+    const savedToken = !hasCallback ? readStorage(TOKEN_STORAGE_KEY) : ''
     return savedToken ? { status: 'loading', token: savedToken, profile: null } : { status: 'none' }
   })
 
@@ -68,7 +82,7 @@ export function AuthRoutes() {
         if (active) setRestored({ status: 'ready', token: restored.token, profile })
       })
       .catch(() => {
-        writeStoredToken('')
+        writeStorage(TOKEN_STORAGE_KEY, '')
         if (active) setRestored({ status: 'none' })
       })
     return () => { active = false }
@@ -76,12 +90,12 @@ export function AuthRoutes() {
 
   useEffect(() => {
     if (session.status === 'ready' && session.token) {
-      writeStoredToken(session.token)
+      writeStorage(TOKEN_STORAGE_KEY, session.token)
     }
   }, [session.status, session.token])
 
   const finish = (token, _intent, profile = null) => {
-    writeStoredToken(token)
+    writeStorage(TOKEN_STORAGE_KEY, token)
     setCompleted({ token, profile })
   }
 
@@ -100,22 +114,14 @@ export function AuthRoutes() {
   }
 
   function leave() {
-    writeStoredToken('')
-    if (!isAdminRoute) {
-      window.location.hash = 'login'
-    } else if (window.location.hash) {
-      window.history.replaceState(null, '', '/e-apple')
-    }
+    writeStorage(TOKEN_STORAGE_KEY, '')
+    window.location.hash = 'login'
     setCompleted(null)
     setRestored({ status: 'none' })
     dismiss()
   }
 
-  // 1. Just-completed login/register in this tab
   if (completed) {
-    if (isAdminRoute) {
-      return <AdminPage token={completed.token} onSignOut={leave}/>
-    }
     return <HomePage
       token={completed.token}
       profile={completed.profile || {}}
@@ -124,11 +130,7 @@ export function AuthRoutes() {
     />
   }
 
-  // 2. Google OAuth callback states
   if (session.status === 'ready') {
-    if (isAdminRoute) {
-      return <AdminPage token={session.token} onSignOut={leave}/>
-    }
     if (!session.profile?.onboardingComplete) {
       return <AuthLayout mode="register">
         <RegisterPage
@@ -154,13 +156,7 @@ export function AuthRoutes() {
     </AuthLayout>
   }
 
-  // 3. Restored active session from sessionStorage
   if (restored.status === 'loading') {
-    if (isAdminRoute) {
-      return <div className="adm-login-wrap">
-        <div className="adm-login-card"><p style={{ margin: 0 }}>Loading workspace...</p></div>
-      </div>
-    }
     return <AuthLayout mode="login">
       <div className="screen flow" role="status">
         <p>Loading your workspace…</p>
@@ -169,9 +165,6 @@ export function AuthRoutes() {
   }
 
   if (restored.status === 'ready') {
-    if (isAdminRoute) {
-      return <AdminPage token={restored.token} onSignOut={leave}/>
-    }
     if (!restored.profile?.onboardingComplete) {
       return <AuthLayout mode="register">
         <RegisterPage
@@ -191,12 +184,6 @@ export function AuthRoutes() {
     />
   }
 
-  // 4. Unauthenticated routes
-  if (isAdminRoute) {
-    return <AdminLoginScreen
-      onLogin={({ accessToken, profile }) => finish(accessToken, 'login', profile)}
-    />
-  }
   if (route === '#register') {
     return <AuthLayout mode="register">
       <RegisterPage key="email-register" onReady={finish} onCancel={leave}/>
@@ -206,4 +193,9 @@ export function AuthRoutes() {
   return <AuthLayout mode="login">
     <LoginPage onLogin={({ accessToken, profile }) => finish(accessToken, 'login', profile)}/>
   </AuthLayout>
+}
+
+export function AuthRoutes() {
+  const isAdminRoute = window.location.pathname.replace(/\/+$/, '') === '/e-apple'
+  return isAdminRoute ? <AdminRoutes/> : <CampusRoutes/>
 }

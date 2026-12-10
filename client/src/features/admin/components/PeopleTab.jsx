@@ -8,7 +8,6 @@ import {
 
 export function PeopleTab({
   token,
-  access,
   departments,
   semesters,
   faculty,
@@ -66,7 +65,6 @@ export function PeopleTab({
     setBusyKey('verify-' + reviewTarget.id)
     try {
       await verifyStudent(token, reviewTarget.id, {
-        verifierUserId: access.userId,
         approved: reviewApproved,
         remarks: reviewRemarks.trim() || null,
         adminOverride: true,

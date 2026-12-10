@@ -1,12 +1,9 @@
 import { useState } from 'react'
-import { loginWithEmail } from '../../auth/services/accountApi'
-import { googleSignInUrl, rememberIntent } from '../../auth/services/googleAuth'
+import { loginAdmin } from '../services/adminApi'
 import '../admin.css'
 
-export const ADMIN_RETURN_KEY = 'eacademics.admin.return'
-
 export function AdminLoginScreen({ onLogin }) {
-  const [email, setEmail] = useState('')
+  const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -16,7 +13,7 @@ export function AdminLoginScreen({ onLogin }) {
     setError('')
     setBusy(true)
     try {
-      const auth = await loginWithEmail({ email: email.trim(), password })
+      const auth = await loginAdmin({ loginId: loginId.trim(), password })
       onLogin(auth)
     } catch (err) {
       setError(err.message || 'Sign in failed.')
@@ -25,23 +22,10 @@ export function AdminLoginScreen({ onLogin }) {
     }
   }
 
-  function handleGoogle() {
-    try {
-      sessionStorage.setItem(ADMIN_RETURN_KEY, '1')
-    } catch {
-      // Ignore storage error
-    }
-    rememberIntent('login')
-    window.location.assign(googleSignInUrl)
-  }
-
   return (
     <div className="adm-login-wrap">
       <div className="adm-login-card">
-        <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>Admin Console Sign In</h2>
-        <p className="adm-muted" style={{ margin: '0 0 16px' }}>
-          Sign in with an administrator account to access e-Campus governance tools.
-        </p>
+        <h2 style={{ margin: '0 0 14px', fontSize: 18 }}>e-Campus Admin</h2>
 
         {error && (
           <div className="adm-alert adm-alert-error" role="alert">
@@ -51,16 +35,16 @@ export function AdminLoginScreen({ onLogin }) {
 
         <form onSubmit={handleSubmit} className="adm-field" style={{ gap: 12 }}>
           <div className="adm-field">
-            <label htmlFor="adm-email">Email</label>
+            <label htmlFor="adm-login-id">Login ID</label>
             <input
-              id="adm-email"
+              id="adm-login-id"
               className="adm-input"
-              type="email"
+              type="text"
               required
               autoComplete="username"
               placeholder="admin@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
             />
           </div>
 
@@ -84,12 +68,9 @@ export function AdminLoginScreen({ onLogin }) {
 
         <div style={{ margin: '14px 0', borderTop: '1px solid #e2e8f0' }} />
 
-        <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-          <button type="button" className="adm-btn" onClick={handleGoogle}>
-            Continue with Google
-          </button>
+        <div className="adm-row" style={{ justifyContent: 'flex-end' }}>
           <a href="/" className="adm-muted" style={{ textDecoration: 'underline' }}>
-            Campus portal
+            Back to e-Campus
           </a>
         </div>
       </div>

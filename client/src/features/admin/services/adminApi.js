@@ -51,6 +51,7 @@ async function apiRequest(path, method, token, body) {
   return response.json()
 }
 
+export const loginAdmin = (payload) => apiRequest('/admin/auth/login', 'POST', null, payload)
 export const getCallerAccess = (token) => apiRequest('/admin/me', 'GET', token)
 export const getOverview = (token) => apiRequest('/admin/overview', 'GET', token)
 export const listUsers = (token, { query, role } = {}) =>
@@ -62,6 +63,8 @@ export const listAdmins = (token, activeOnly = false) =>
 export const grantAdmin = (token, payload) => apiRequest('/admin/admins', 'POST', token, payload)
 export const updateAdminStatus = (token, adminId, active) =>
   apiRequest(`/admin/admins/${adminId}/status`, 'PATCH', token, { active })
+export const resetAdminPassword = (token, adminId, password) =>
+  apiRequest(`/admin/admins/${adminId}/password`, 'PATCH', token, { password })
 export const getAuditLogs = (token, limit = 60) =>
   apiRequest('/admin/audit-logs' + buildQuery({ limit }), 'GET', token)
 

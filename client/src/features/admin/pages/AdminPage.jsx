@@ -28,11 +28,11 @@ const TABS = [
   { id: 'audit', label: 'Audit Logs' },
 ]
 
-export function AdminPage({ token, onSignOut }) {
+export function AdminPage({ token, initialAccess = null, onSignOut }) {
   const [tab, setTab] = useState('overview')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [access, setAccess] = useState(null)
+  const [access, setAccess] = useState(initialAccess)
   const [accessError, setAccessError] = useState('')
   const [notice, setNotice] = useState(null)
 
@@ -52,7 +52,7 @@ export function AdminPage({ token, onSignOut }) {
     setNotice({ type, message })
   }, [])
 
-  const loadWorkspaceData = useCallback(async () => {
+  const loadWorkspaceData = useCallback(async (isSuperAdmin) => {
     const [
       ov,
       usr,
@@ -68,7 +68,7 @@ export function AdminPage({ token, onSignOut }) {
     ] = await Promise.all([
       getOverview(token),
       listUsers(token, { role: 'ALL' }),
-      listAdmins(token, false),
+      isSuperAdmin ? listAdmins(token, false) : Promise.resolve([]),
       listDepartments(token, false),
       listAcademicYears(token, false),
       listSemesters(token, null, false),
@@ -102,9 +102,7 @@ export function AdminPage({ token, onSignOut }) {
         if (!active) return
         setAccess(me)
         setAccessError('')
-        if (me.admin) {
-          await loadWorkspaceData()
-        }
+        await loadWorkspaceData(Boolean(me.superAdmin))
       } catch (err) {
         if (active) {
           setAccessError(err.message || 'Unable to load admin console.')
@@ -130,7 +128,7 @@ export function AdminPage({ token, onSignOut }) {
   async function refreshDataOnly() {
     setRefreshing(true)
     try {
-      await loadWorkspaceData()
+      await loadWorkspaceData(Boolean(access?.superAdmin))
     } catch (err) {
       notify('error', err.message)
     } finally {
@@ -167,14 +165,13 @@ export function AdminPage({ token, onSignOut }) {
     )
   }
 
-  if (!access?.admin) {
+  if (!access?.adminId) {
     return (
       <div className="adm-login-wrap">
         <div className="adm-login-card">
           <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>403 · Admin Access Required</h2>
           <p className="adm-muted" style={{ margin: '0 0 16px' }}>
-            Signed in as <strong>{access?.email || access?.username}</strong>. This account does not have active
-            administrator privileges.
+            Admin operator privileges are required to view this console.
           </p>
           <div className="adm-row">
             <a href="/" className="adm-btn adm-btn-primary">
@@ -195,7 +192,7 @@ export function AdminPage({ token, onSignOut }) {
     <div className="adm-shell">
       <header className="adm-topbar">
         <div className="adm-brand">
-          <span>e-Campus Admin Console</span>
+          <span>e-Campus Admin</span>
           <span className="adm-badge adm-badge-purple">
             {access.superAdmin ? 'SUPER ADMIN' : 'ADMIN'}
           </span>
@@ -203,7 +200,7 @@ export function AdminPage({ token, onSignOut }) {
 
         <div className="adm-row">
           <span style={{ fontSize: 13, color: '#cbd5e1' }}>
-            {access.displayName || access.username} ({access.email})
+            {access.displayName} ({access.loginId})
           </span>
           <button
             type="button"
@@ -214,7 +211,7 @@ export function AdminPage({ token, onSignOut }) {
             {refreshing ? 'Refreshing...' : 'Refresh'}
           </button>
           <a href="/" className="adm-btn adm-btn-dark adm-btn-sm">
-            Campus Portal
+            e-Campus
           </a>
           <button type="button" className="adm-btn adm-btn-danger adm-btn-sm" onClick={onSignOut}>
             Sign Out
@@ -332,7 +329,7 @@ export function AdminPage({ token, onSignOut }) {
 
               <div className="adm-card">
                 <div className="adm-card-header">
-                  <h3 className="adm-title">Recent Admin Audit Logs</h3>
+                  <h3 className="adm-title">Recent Activity</h3>
                   <button type="button" className="adm-btn adm-btn-sm" onClick={() => setTab('audit')}>
                     Full Log
                   </button>
@@ -393,7 +390,6 @@ export function AdminPage({ token, onSignOut }) {
         {tab === 'people' && (
           <PeopleTab
             token={token}
-            access={access}
             departments={departments}
             semesters={semesters}
             faculty={faculty}
@@ -417,7 +413,7 @@ export function AdminPage({ token, onSignOut }) {
         {tab === 'audit' && (
           <div className="adm-card">
             <div className="adm-card-header">
-              <h3 className="adm-title">Admin Governance Audit Logs ({auditLogs.length})</h3>
+              <h3 className="adm-title">Audit Logs ({auditLogs.length})</h3>
             </div>
             <div className="adm-table-wrap">
               <table className="adm-table">
@@ -441,7 +437,7 @@ export function AdminPage({ token, onSignOut }) {
                         <td className="adm-muted">{new Date(l.createdAt).toLocaleString()}</td>
                         <td>
                           <div><strong>{l.actorName}</strong></div>
-                          <div className="adm-muted">{l.actorEmail}</div>
+                          <div className="adm-muted">{l.actorLoginId}</div>
                         </td>
                         <td><span className="adm-badge adm-badge-blue">{l.action}</span></td>
                         <td className="adm-mono">{l.targetType} #{l.targetId}</td>
