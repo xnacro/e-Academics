@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { normalizeBatchSession } from '../../auth/data/campusOptions'
 import { submitStudentEnrollment, updateStudentEnrollment } from '../services/campusApi'
+import { BatchSessionField } from './BatchSessionField'
 
 export function StudentEnrollmentCard({
   token,
@@ -48,7 +50,7 @@ export function StudentEnrollmentCard({
         semesterId: Number(form.semesterId),
         rollNumber: form.rollNumber.trim().toUpperCase(),
         registrationNumber: form.registrationNumber.trim() ? form.registrationNumber.trim().toUpperCase() : null,
-        batchLabel: form.batchLabel.trim(),
+        batchLabel: normalizeBatchSession(form.batchLabel),
       }
       if (student?.id) {
         await updateStudentEnrollment(token, student.id, payload)
@@ -102,7 +104,7 @@ export function StudentEnrollmentCard({
             <strong className="campus-mono">{student.registrationNumber || 'Not added yet'}</strong>
           </div>
           <div>
-            <span>Batch</span>
+            <span>Batch / Session</span>
             <strong>{student.batchLabel}</strong>
           </div>
           {student.verifiedByName && (
@@ -205,19 +207,12 @@ export function StudentEnrollmentCard({
             />
           </label>
 
-          <label className="form-label">
-            <span>Batch <em className="req">Required</em></span>
-            <input
-              className="solo-input campus-mono"
-              type="text"
-              required
-              maxLength={20}
-              pattern="[0-9]{4}-[0-9]{4}"
-              placeholder="2025-2029"
-              value={form.batchLabel}
-              onChange={(e) => setForm((f) => ({ ...f, batchLabel: e.target.value }))}
-            />
-          </label>
+          <BatchSessionField
+            label="Batch / Session"
+            required
+            value={form.batchLabel}
+            onChange={(batchLabel) => setForm((f) => ({ ...f, batchLabel }))}
+          />
         </div>
       )}
 

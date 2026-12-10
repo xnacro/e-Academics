@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../../../components/Icon'
+import { normalizeBatchSession } from '../../auth/data/campusOptions'
+import { BatchSessionField } from './BatchSessionField'
 import {
   cancelAttendanceSession,
   captureBrowserLocation,
@@ -81,7 +83,7 @@ function FacultyCreateSubjectForm({
         facultyId: faculty.id,
         semesterId: Number(form.semesterId),
         departmentIds: form.departmentIds,
-        batchLabel: form.batchLabel.trim() || null,
+        batchLabel: normalizeBatchSession(form.batchLabel) || null,
         subjectName: form.subjectName.trim(),
         subjectCode: form.subjectCode.trim() || null,
         subjectType: form.subjectType,
@@ -147,17 +149,12 @@ function FacultyCreateSubjectForm({
           </select>
         </label>
 
-        <label className="form-label">
-          <span>Batch <em className="opt">Optional</em></span>
-          <input
-            className="solo-input campus-mono"
-            type="text"
-            maxLength={20}
-            placeholder="2025-2029"
-            value={form.batchLabel}
-            onChange={(e) => setForm((f) => ({ ...f, batchLabel: e.target.value }))}
-          />
-        </label>
+        <BatchSessionField
+          label="Batch / Session"
+          allowAll
+          value={form.batchLabel}
+          onChange={(batchLabel) => setForm((f) => ({ ...f, batchLabel }))}
+        />
 
         <label className="form-label">
           <span>Type</span>
