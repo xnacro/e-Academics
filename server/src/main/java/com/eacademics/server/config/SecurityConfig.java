@@ -29,6 +29,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -79,13 +80,13 @@ public class SecurityConfig {
             try {
                 userId = UUID.fromString(jwt.getSubject());
             } catch (IllegalArgumentException ex) {
-                throw new BadJwtException("Invalid account subject claim", ex);
+                throw new InvalidBearerTokenException("Invalid account subject claim", ex);
             }
 
             Account account = accountRepository.findById(userId)
-                    .orElseThrow(() -> new BadJwtException("Account no longer exists"));
+                    .orElseThrow(() -> new InvalidBearerTokenException("Account no longer exists"));
             if (account.getAccountStatus() != Account.Status.ACTIVE) {
-                throw new BadJwtException("Account is suspended or deactivated");
+                throw new InvalidBearerTokenException("Account is suspended or deactivated");
             }
 
             List<GrantedAuthority> authorities = new ArrayList<>();
