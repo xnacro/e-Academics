@@ -130,6 +130,7 @@ function CampusRoutes() {
 
   if (completed) {
     return <HomePage
+      key={completed.token}
       token={completed.token}
       profile={completed.profile || {}}
       onProfileUpdated={updateProfile}
@@ -150,6 +151,7 @@ function CampusRoutes() {
       </AuthLayout>
     }
     return <HomePage
+      key={session.token}
       token={session.token}
       profile={session.profile}
       onProfileUpdated={updateProfile}
@@ -184,6 +186,7 @@ function CampusRoutes() {
       </AuthLayout>
     }
     return <HomePage
+      key={restored.token}
       token={restored.token}
       profile={restored.profile}
       onProfileUpdated={updateProfile}

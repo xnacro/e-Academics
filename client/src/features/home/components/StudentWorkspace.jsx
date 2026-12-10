@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '../../../components/Icon'
+import { formatBranchShort } from '../../auth/data/campusOptions'
 import {
   captureBrowserLocation,
   joinClassByCode,
@@ -14,6 +15,11 @@ const SUBJECT_TONES = ['blue', 'purple', 'amber']
 function formatTimeRange(start, end) {
   const short = (value) => (value ? String(value).slice(0, 5) : '--:--')
   return `${short(start)} - ${short(end)}`
+}
+
+function shortBatch(batchLabel) {
+  if (!batchLabel || batchLabel.length !== 9) return batchLabel || ''
+  return `${batchLabel.slice(0, 4)}-${batchLabel.slice(7, 9)}`
 }
 
 export function StudentLiveSessionsCard({
@@ -34,6 +40,8 @@ export function StudentLiveSessionsCard({
   }
 
   const markedBySession = new Map((history || []).map((rec) => [rec.sessionId, rec]))
+  const branchShort = formatBranchShort(student.departmentName || student.departmentCode)
+  const sessionShort = shortBatch(student.batchLabel)
 
   async function submitMark(event, sessionId) {
     event.preventDefault()
@@ -48,11 +56,11 @@ export function StudentLiveSessionsCard({
         ...gps,
       })
       const statusText = record.status === 'PENDING_VERIFICATION'
-        ? 'Marked as Pending Verification (awaiting faculty verification).'
+        ? 'Marked! Will auto-confirm once faculty approves.'
         : `Attendance marked ${record.status}!`
       setFeedback({
         type: 'success',
-        message: `${statusText} Distance from campus: ${Math.round(record.distanceFromCampusMeters || 0)}m.`,
+        message: `${statusText} (${Math.round(record.distanceFromCampusMeters || 0)}m from campus).`,
       })
       setOtp('')
       setSelectedSessionId(null)
@@ -64,21 +72,51 @@ export function StudentLiveSessionsCard({
     }
   }
 
+  if (openSessions.length === 0 && !feedback) {
+    const isPending = student.verificationStatus === 'PENDING'
+    return (
+      <div className="bento-card campus-live-card campus-live-idle">
+        <div className="campus-live-idle-wrap">
+          <span
+            className={`home-tile-icon ${isPending ? 'tone-amber' : 'tone-blue'} campus-live-icon-box`}
+            aria-hidden="true"
+          >
+            <Icon name="calendarCheck" />
+          </span>
+
+          <div className="campus-live-idle-body">
+            <div className="campus-live-head-row">
+              <h3>No live roll call right now</h3>
+              <span className={`campus-pill ${isPending ? 'warn' : 'live'}`}>
+                {isPending ? 'Provisional' : 'Radar On'}
+              </span>
+            </div>
+            <p className="campus-live-desc">
+              {isPending
+                ? `Live attendance prompts for ${branchShort} appear here automatically. Your check-ins still save and confirm once faculty verifies you.`
+                : `Live OTP + GPS attendance prompts for ${branchShort} appear here as soon as faculty opens class.`}
+            </p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="bento-card campus-live-card">
       <div className="home-section-head">
         <div>
-          <span className="bento-eyebrow">LIVE CLASSES · {student.departmentCode} · {student.batchLabel}</span>
+          <span className="bento-eyebrow">LIVE PULSE · {branchShort} · {sessionShort}</span>
           <h3>Ongoing Attendance</h3>
         </div>
         <span className={`campus-pill ${openSessions.length > 0 ? 'live' : ''}`}>
-          {openSessions.length > 0 ? `${openSessions.length} Live Now` : 'No Active Class'}
+          {openSessions.length > 0 ? `${openSessions.length} Live Now` : 'Standby'}
         </span>
       </div>
 
-      {student.verificationStatus === 'PENDING' && (
+      {student.verificationStatus === 'PENDING' && openSessions.length > 0 && (
         <p className="campus-notice warn">
-          Your student verification is pending ({student.rollNumber}). You can still mark attendance — it will record as <strong>PENDING_VERIFICATION</strong> until a faculty approves you.
+          Provisional mode active — your check-in auto-confirms once faculty verifies you.
         </p>
       )}
 
@@ -88,11 +126,7 @@ export function StudentLiveSessionsCard({
         </p>
       )}
 
-      {openSessions.length === 0 ? (
-        <p className="campus-subtext">
-          No faculty is taking attendance for your branch and batch right now. Active sessions appear here automatically.
-        </p>
-      ) : (
+      {openSessions.length > 0 && (
         <div className="campus-stack">
           {openSessions.map((session) => {
             const existing = markedBySession.get(session.id)

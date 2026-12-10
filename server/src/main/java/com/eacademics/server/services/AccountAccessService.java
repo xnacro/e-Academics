@@ -33,7 +33,20 @@ public class AccountAccessService {
             String phoneNumber,
             String collegeName,
             String branch,
-            String headline) {}
+            String headline,
+            String bio,
+            String location,
+            String coverImageUrl) {
+        public Details(
+                String displayName,
+                String username,
+                String phoneNumber,
+                String collegeName,
+                String branch,
+                String headline) {
+            this(displayName, username, phoneNumber, collegeName, branch, headline, null, null, null);
+        }
+    }
 
     public record ProfileView(
             UUID userId,
@@ -46,6 +59,9 @@ public class AccountAccessService {
             String collegeName,
             String branch,
             String headline,
+            String bio,
+            String location,
+            String coverImageUrl,
             boolean onboardingComplete) {}
 
     public record CampusContext(
@@ -177,7 +193,13 @@ public class AccountAccessService {
         Profile profile = profiles.findById(account.getId())
                 .orElseGet(() -> profiles.save(new Profile(account)));
         profile.changePhoneNumber(phone);
-        profile.updateCampusDetails(details.collegeName(), details.branch(), details.headline());
+        profile.updateCampusDetails(
+                details.collegeName(),
+                details.branch(),
+                details.headline(),
+                details.bio(),
+                details.location(),
+                details.coverImageUrl());
 
         accounts.flush();
         profiles.flush();
@@ -247,7 +269,13 @@ public class AccountAccessService {
         account.updateDisplayDetails(name, handle);
         Profile profile = profiles.findById(id).orElseGet(() -> new Profile(account));
         profile.changePhoneNumber(phone);
-        profile.updateCampusDetails(details.collegeName(), details.branch(), details.headline());
+        profile.updateCampusDetails(
+                details.collegeName(),
+                details.branch(),
+                details.headline(),
+                details.bio(),
+                details.location(),
+                details.coverImageUrl());
         profiles.save(profile);
         accounts.flush();
         profiles.flush();
@@ -282,6 +310,9 @@ public class AccountAccessService {
                 profile == null ? null : profile.getCollegeName(),
                 profile == null ? null : profile.getBranch(),
                 profile == null ? null : profile.getHeadline(),
+                profile == null ? null : profile.getBio(),
+                profile == null ? null : profile.getLocation(),
+                profile == null ? null : profile.getCoverImageUrl(),
                 complete);
     }
 }

@@ -535,14 +535,16 @@
 }
 
 .id-chip {
-  height: 28px;
-  padding: 0 10px;
+  min-height: 28px;
+  padding: 4px 11px;
   border-radius: 999px;
   background: #ffffff;
   border: 1px solid #e2e0d7;
   color: #2f3b4e;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.25;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -551,12 +553,28 @@
 .id-chip svg {
   color: #075ac8;
   font-size: 12px;
+  flex-shrink: 0;
 }
 
 .id-chip.dark {
   background: #131823;
   border-color: #131823;
   color: #ffd43b;
+}
+
+.id-chip-action {
+  background: #eef4ff;
+  border-color: #bfd7ff;
+  color: #075ac8;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.id-chip-action:hover {
+  transform: translateY(-1px);
+  background: #dbeafe;
+  border-color: #075ac8;
 }
 
 /* Signature Campus Polaroid */
@@ -1124,6 +1142,21 @@
 .pass-verify.ok {
   background: #e4f8ec;
   color: #127d48;
+}
+
+.pass-verify.faculty {
+  background: #131823;
+  color: #ffd43b;
+}
+
+.pass-verify.danger {
+  background: #fee2e2;
+  color: #b4233c;
+}
+
+.pass-verify.neutral {
+  background: #eef2f7;
+  color: #465368;
 }
 
 .pass-line,
@@ -2100,4 +2133,655 @@
 
 .campus-role-option .home-tile-icon {
   flex-shrink: 0;
+}
+
+/* Unified Snap-Up Entrance Animation & Tactile Micro-Motion */
+@keyframes home-snap-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.955);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.home-stagger > * {
+  animation: home-snap-up 480ms cubic-bezier(.22, 1.28, .36, 1) both;
+}
+
+.home-stagger > *:nth-child(2) {
+  animation-delay: 45ms;
+}
+
+.home-stagger > *:nth-child(3) {
+  animation-delay: 90ms;
+}
+
+.home-stagger > *:nth-child(4) {
+  animation-delay: 135ms;
+}
+
+.home-stagger > *:nth-child(5) {
+  animation-delay: 180ms;
+}
+
+.home-tiles-row > .home-tile {
+  animation: home-snap-up 440ms cubic-bezier(.22, 1.32, .36, 1) both;
+}
+
+.home-tiles-row > .home-tile:nth-child(1) { animation-delay: 55ms; }
+.home-tiles-row > .home-tile:nth-child(2) { animation-delay: 95ms; }
+.home-tiles-row > .home-tile:nth-child(3) { animation-delay: 135ms; }
+.home-tiles-row > .home-tile:nth-child(4) { animation-delay: 175ms; }
+.home-tiles-row > .home-tile:nth-child(5) { animation-delay: 215ms; }
+
+.home-bento-grid .home-bento-col > * {
+  animation: home-snap-up 460ms cubic-bezier(.22, 1.28, .36, 1) both;
+}
+
+.home-bento-grid .home-bento-col:first-child > *:nth-child(1) { animation-delay: 120ms; }
+.home-bento-grid .home-bento-col:first-child > *:nth-child(2) { animation-delay: 175ms; }
+.home-bento-grid .home-bento-col:last-child > *:nth-child(1) { animation-delay: 150ms; }
+.home-bento-grid .home-bento-col:last-child > *:nth-child(2) { animation-delay: 205ms; }
+
+.campus-profile-metrics > .metric-box {
+  animation: home-snap-up 420ms cubic-bezier(.22, 1.32, .36, 1) both;
+  transition: transform 160ms cubic-bezier(.22, 1.28, .36, 1), border-color 160ms var(--ease);
+}
+
+.campus-profile-metrics > .metric-box:nth-child(1) { animation-delay: 60ms; }
+.campus-profile-metrics > .metric-box:nth-child(2) { animation-delay: 105ms; }
+.campus-profile-metrics > .metric-box:nth-child(3) { animation-delay: 150ms; }
+
+.campus-profile-metrics > .metric-box:hover {
+  transform: translateY(-2px);
+  border-color: #131823;
+}
+
+.home-tile:active,
+.home-quick-card:active,
+.home-attendance-card:active,
+.pill-btn:active,
+.id-chip-action:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* Sleek Idle Live Roll-Call Banner */
+.campus-live-idle {
+  padding: 16px 18px;
+  background: linear-gradient(135deg, #ffffff 0%, #f6f9ff 100%);
+}
+
+.campus-live-idle-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.campus-live-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  flex-shrink: 0;
+}
+
+.campus-live-idle-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.campus-live-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+
+.campus-live-head-row h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #131823;
+}
+
+.campus-live-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #475469;
+  max-width: 64ch;
+}
+
+.campus-id-drawer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #e5e3db;
+}
+
+@keyframes home-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.home-url-refresh.spinning svg {
+  animation: home-spin 650ms linear infinite;
+}
+
+/* Kicker + Role Badge */
+.home-kicker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.home-kicker-row .home-greeting-kicker {
+  margin: 0;
+}
+
+.home-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: transform 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+.home-role-badge:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(19, 24, 35, 0.08);
+}
+
+.home-role-badge svg {
+  font-size: 12px;
+}
+
+.home-role-badge.tone-faculty {
+  background: #131823;
+  color: #ffd43b;
+}
+
+.home-role-badge.tone-ok {
+  background: #e4f8ec;
+  border-color: #bfead0;
+  color: #127d48;
+}
+
+.home-role-badge.tone-warn {
+  background: #fff3cc;
+  border-color: #f6df8f;
+  color: #92400e;
+}
+
+.home-role-badge.tone-danger {
+  background: #fee2e2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.home-role-badge.tone-neutral {
+  background: #eef4ff;
+  border-color: #bfd7ff;
+  color: #075ac8;
+}
+
+/* Initial Load Skeleton */
+@keyframes home-shimmer {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -80% 0;
+  }
+}
+
+.home-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.home-skeleton-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) auto;
+  align-items: center;
+  gap: 24px;
+}
+
+.home-skeleton-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skel-bar,
+.skel-pill,
+.skel-polaroid,
+.home-skeleton-card,
+.skel-tile,
+.skel-bento {
+  background: linear-gradient(90deg, #efede5 25%, #f8f7f2 50%, #efede5 75%);
+  background-size: 220% 100%;
+  animation: home-shimmer 1.35s ease-in-out infinite;
+}
+
+.skel-bar {
+  height: 16px;
+  border-radius: 8px;
+}
+
+.skel-bar.w-sm { width: 140px; height: 18px; }
+.skel-bar.w-lg { width: 240px; height: 42px; border-radius: 12px; }
+.skel-bar.w-md { width: 300px; max-width: 100%; }
+
+.skel-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.skel-pill {
+  width: 96px;
+  height: 28px;
+  border-radius: 999px;
+}
+
+.skel-polaroid {
+  width: 196px;
+  height: 158px;
+  border-radius: 14px;
+  transform: rotate(-2.2deg);
+}
+
+.home-skeleton-card {
+  height: 92px;
+  border-radius: 22px;
+}
+
+.home-skeleton-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.skel-tile {
+  height: 94px;
+  border-radius: 18px;
+}
+
+.home-skeleton-bento {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.skel-bento {
+  height: 186px;
+  border-radius: 22px;
+}
+
+/* LinkedIn + Instagram Hybrid Dedicated Profile Page */
+.campus-profile-hero {
+  border-radius: 24px;
+  background: #ffffff;
+  border: 1px solid #e5e3db;
+  box-shadow: 0 14px 34px rgba(16, 36, 70, 0.07);
+  overflow: hidden;
+}
+
+.campus-profile-cover {
+  position: relative;
+  height: 138px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.campus-profile-cover-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(19, 24, 35, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(19, 24, 35, 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
+  pointer-events: none;
+}
+
+.campus-profile-cover-bar {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cover-edit-fab {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.92);
+  color: #131823;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(16, 36, 70, 0.1);
+  transition: transform 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.cover-edit-fab:hover {
+  transform: translateY(-1px);
+  background: #ffffff;
+}
+
+.campus-profile-header-body {
+  padding: 0 22px 22px;
+}
+
+.campus-profile-top-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.campus-profile-avatar-wrap {
+  position: relative;
+  margin-top: -46px;
+  z-index: 3;
+}
+
+.campus-profile-avatar-ring {
+  padding: 4px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 10px 26px rgba(16, 36, 70, 0.14);
+  display: inline-flex;
+}
+
+.campus-profile-avatar-ring .avatar-circle {
+  width: 88px;
+  height: 88px;
+  font-size: 32px;
+}
+
+.campus-profile-avatar-badge {
+  position: absolute;
+  right: 2px;
+  bottom: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #075ac8;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  box-shadow: 0 3px 8px rgba(7, 90, 200, 0.25);
+}
+
+.campus-profile-metrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  flex-wrap: wrap;
+}
+
+.metric-box {
+  min-width: 92px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: #fbfaf6;
+  border: 1px solid #eceae2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.metric-box strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: #131823;
+  letter-spacing: -0.02em;
+}
+
+.metric-box span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5d6a7f;
+}
+
+.campus-profile-intro {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.campus-profile-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.campus-profile-title-row h3 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #131823;
+}
+
+.campus-profile-title-row .profile-handle {
+  margin: 0;
+}
+
+.campus-profile-headline {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: #364256;
+  line-height: 1.45;
+  max-width: 64ch;
+}
+
+.campus-profile-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+  color: #526077;
+  font-weight: 500;
+}
+
+.campus-profile-meta-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.campus-profile-meta-row svg {
+  color: #075ac8;
+  font-size: 13.5px;
+  flex-shrink: 0;
+}
+
+.campus-profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.campus-profile-bio-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #2f3b4e;
+  white-space: pre-line;
+}
+
+.campus-gold-btn {
+  background: #ffd43b;
+  color: #131823;
+}
+
+.campus-gold-btn:hover:not(:disabled) {
+  background: #ffe066;
+}
+
+.cover-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cover-swatch {
+  min-width: 96px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 2px solid #e2e1da;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.cover-swatch:first-child,
+.cover-swatch:nth-child(4) {
+  color: #131823;
+  text-shadow: none;
+}
+
+.cover-swatch.active {
+  border-color: #075ac8;
+  box-shadow: 0 0 0 3px rgba(7, 90, 200, 0.16);
+}
+
+.cover-swatch:hover {
+  transform: translateY(-1px);
+}
+
+.solo-textarea {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid #d9d6cc;
+  background: #ffffff;
+  color: #131823;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+}
+
+.solo-textarea:focus {
+  outline: none;
+  border-color: #075ac8;
+  box-shadow: 0 0 0 3px rgba(7, 90, 200, 0.12);
+}
+
+@media (max-width: 860px) {
+  .campus-profile-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .home-skeleton-hero {
+    grid-template-columns: minmax(0, 1fr) 114px;
+    gap: 12px;
+  }
+
+  .skel-polaroid {
+    width: 114px;
+    height: 102px;
+  }
+
+  .home-skeleton-bento {
+    grid-template-columns: 1fr;
+  }
+
+  .campus-profile-cover {
+    height: 116px;
+    padding: 12px 14px;
+  }
+
+  .campus-profile-header-body {
+    padding: 0 16px 18px;
+  }
+
+  .campus-profile-avatar-wrap {
+    margin-top: -38px;
+  }
+
+  .campus-profile-avatar-ring .avatar-circle {
+    width: 76px;
+    height: 76px;
+    font-size: 28px;
+  }
+
+  .campus-profile-metrics {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .metric-box {
+    min-width: 0;
+    padding: 8px 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-stagger > *,
+  .home-tiles-row > .home-tile,
+  .home-bento-grid .home-bento-col > *,
+  .campus-profile-metrics > .metric-box,
+  .home-highlight::before,
+  .home-url-text,
+  .home-url-refresh.spinning svg {
+    animation: none !important;
+  }
 }

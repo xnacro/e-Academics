@@ -86,9 +86,39 @@ public class Profile {
     }
 
     public void updateCampusDetails(String collegeName, String branch, String headline) {
+        updateCampusDetails(collegeName, branch, headline, this.bio, this.location, this.coverImageUrl);
+    }
+
+    public void updateCampusDetails(
+            String collegeName,
+            String branch,
+            String headline,
+            String bio,
+            String location,
+            String coverImageUrl) {
         this.collegeName = cleanOptional(collegeName, 200, "College name");
         this.branch = cleanOptional(branch, 150, "Branch");
         this.headline = cleanOptional(headline, 200, "Headline");
+        this.bio = cleanOptional(bio, 1000, "Bio");
+        this.location = cleanOptional(location, 150, "Location");
+        this.coverImageUrl = cleanCoverImage(coverImageUrl);
+    }
+
+    private static String cleanCoverImage(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.strip();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.startsWith("preset:") && trimmed.matches("preset:[a-z0-9-]{2,32}")) {
+            return trimmed;
+        }
+        if (trimmed.startsWith("https://") && !trimmed.contains(" ") && trimmed.length() <= 500) {
+            return trimmed;
+        }
+        throw new IllegalArgumentException("Cover image must be a curated preset or valid https:// URL");
     }
 
     public void updateAvatarFromProvider(String providerAvatarUrl) {

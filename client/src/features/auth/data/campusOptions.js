@@ -44,6 +44,57 @@ export function normalizeBatchSession(raw) {
   return trimmed.replace(/\s+/g, '')
 }
 
+export const PROFILE_COVER_PRESETS = [
+  {
+    id: 'preset:blueprint',
+    name: 'Blueprint',
+    background:
+      'linear-gradient(128deg, #dbeafe 0%, #fff7d6 52%, #e8f1ff 100%)',
+  },
+  {
+    id: 'preset:cobalt',
+    name: 'Cobalt',
+    background:
+      'linear-gradient(130deg, #0b3c7d 0%, #1870e0 55%, #5aa9ff 100%)',
+  },
+  {
+    id: 'preset:gold',
+    name: 'Sunlit Ink',
+    background:
+      'linear-gradient(125deg, #131823 0%, #2b354b 58%, #f3c637 140%)',
+  },
+  {
+    id: 'preset:mint',
+    name: 'Campus Quad',
+    background:
+      'linear-gradient(128deg, #d7f5e4 0%, #c6e6ff 55%, #f5f2dc 100%)',
+  },
+  {
+    id: 'preset:midnight',
+    name: 'Midnight',
+    background:
+      'linear-gradient(132deg, #0f172a 0%, #1e293b 50%, #3b4f73 100%)',
+  },
+]
+
+export function resolveProfileCoverStyle(coverImageUrl) {
+  if (!coverImageUrl) {
+    return { backgroundImage: PROFILE_COVER_PRESETS[0].background }
+  }
+  const preset = PROFILE_COVER_PRESETS.find((item) => item.id === coverImageUrl)
+  if (preset) {
+    return { backgroundImage: preset.background }
+  }
+  if (coverImageUrl.startsWith('https://')) {
+    return {
+      backgroundImage: `linear-gradient(180deg, rgba(19, 24, 35, 0.14), rgba(19, 24, 35, 0.45)), url("${coverImageUrl.replace(/"/g, '%22')}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  return { backgroundImage: PROFILE_COVER_PRESETS[0].background }
+}
+
 const BRANCH_SHORT_MAP = {
   'Computer Science and Engineering (Artificial Intelligence and Machine Learning)': 'CSE (AI & ML)',
   'Computer Science and Engineering (Internet of Things)': 'CSE (IoT)',

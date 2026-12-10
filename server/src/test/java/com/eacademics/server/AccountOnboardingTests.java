@@ -123,13 +123,19 @@ class AccountOnboardingTests {
                         "+919876501234",
                         "",
                         "Information Technology",
-                        "Aspiring Engineer"));
+                        "Aspiring Engineer",
+                        "Building campus tools & ML models.",
+                        "Jamui, Bihar",
+                        "preset:cobalt"));
 
         assertTrue(completed.onboardingComplete());
         assertEquals("g_" + suffix, completed.username());
         assertEquals("+919876501234", completed.phoneNumber());
         assertEquals("Information Technology", completed.branch());
         assertNull(completed.collegeName());
+        assertEquals("Building campus tools & ML models.", completed.bio());
+        assertEquals("Jamui, Bihar", completed.location());
+        assertEquals("preset:cobalt", completed.coverImageUrl());
     }
 
     @Test
