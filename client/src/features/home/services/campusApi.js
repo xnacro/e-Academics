@@ -31,6 +31,12 @@ export const joinClassByCode = (token, studentUserId, joinCode) =>
   apiRequest('/faculty-classes/join', 'POST', token, { studentUserId, joinCode })
 export const listFacultyClasses = (token, facultyId, activeOnly = true) =>
   apiRequest('/faculty-classes' + buildQuery({ facultyId, activeOnly }), 'GET', token)
+export const submitFacultySelfRequest = (token, payload) =>
+  apiRequest('/faculty/request', 'POST', token, payload)
+export const updateFacultySelfRequest = (token, payload) =>
+  apiRequest('/faculty/request', 'PUT', token, payload)
+export const cancelFacultySelfRequest = (token) =>
+  apiRequest('/faculty/request', 'DELETE', token)
 export const createFacultyClass = (token, payload) =>
   apiRequest('/faculty-classes', 'POST', token, payload)
 

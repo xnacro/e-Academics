@@ -11,6 +11,7 @@ import {
 const ROLE_FILTERS = [
   { id: 'ALL', label: 'All Users' },
   { id: 'UNASSIGNED', label: 'Unassigned' },
+  { id: 'PENDING_FACULTY', label: 'Pending Faculty' },
   { id: 'PENDING_STUDENT', label: 'Pending Student' },
   { id: 'STUDENT', label: 'Students' },
   { id: 'CR', label: 'CR' },
@@ -245,8 +246,17 @@ export function UsersTab({
                     <td>
                       <div className="adm-row" style={{ gap: 4 }}>
                         {u.faculty && (
-                          <span className="adm-badge adm-badge-blue">
-                            FACULTY ({u.facultyDepartmentCode}){!u.facultyActive ? ' INACTIVE' : ''}
+                          <span
+                            className={`adm-badge ${
+                              u.facultyVerificationStatus === 'PENDING'
+                                ? 'adm-badge-amber'
+                                : u.facultyVerificationStatus === 'REJECTED'
+                                  ? 'adm-badge-red'
+                                  : 'adm-badge-blue'
+                            }`}
+                          >
+                            FACULTY ({u.facultyDepartmentCode}) · {u.facultyVerificationStatus || 'VERIFIED'}
+                            {!u.facultyActive ? ' · INACTIVE' : ''}
                           </span>
                         )}
                         {u.student && (

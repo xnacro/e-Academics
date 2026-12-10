@@ -1,6 +1,7 @@
 package com.eacademics.server.repository;
 
 import com.eacademics.server.entity.Faculty;
+import com.eacademics.server.enums.FacultyVerificationStatus;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,7 +15,11 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
 
     boolean existsByUserIdAndActiveTrue(UUID userId);
 
+    boolean existsByUserIdAndActiveTrueAndVerificationStatus(UUID userId, FacultyVerificationStatus verificationStatus);
+
     boolean existsByEmployeeCodeIgnoreCase(String employeeCode);
+
+    boolean existsByEmployeeCodeIgnoreCaseAndIdNot(String employeeCode, Long id);
 
     @Query("""
             SELECT f FROM Faculty f
@@ -22,6 +27,7 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
             JOIN FETCH f.department d
             LEFT JOIN FETCH f.assignedBy
             LEFT JOIN FETCH f.assignedByAdmin
+            LEFT JOIN FETCH f.verifiedByAdmin
             WHERE f.id = :id
             """)
     Optional<Faculty> findByIdWithDetails(@Param("id") Long id);
@@ -32,6 +38,7 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
             JOIN FETCH f.department d
             LEFT JOIN FETCH f.assignedBy
             LEFT JOIN FETCH f.assignedByAdmin
+            LEFT JOIN FETCH f.verifiedByAdmin
             WHERE u.id = :userId
             """)
     Optional<Faculty> findByUserIdWithDetails(@Param("userId") UUID userId);
@@ -42,6 +49,7 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
             JOIN FETCH f.department d
             LEFT JOIN FETCH f.assignedBy
             LEFT JOIN FETCH f.assignedByAdmin
+            LEFT JOIN FETCH f.verifiedByAdmin
             WHERE (:activeOnly = false OR f.active = true)
             ORDER BY u.displayName ASC, f.id ASC
             """)
@@ -53,6 +61,7 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
             JOIN FETCH f.department d
             LEFT JOIN FETCH f.assignedBy
             LEFT JOIN FETCH f.assignedByAdmin
+            LEFT JOIN FETCH f.verifiedByAdmin
             WHERE d.id = :departmentId
               AND (:activeOnly = false OR f.active = true)
             ORDER BY u.displayName ASC, f.id ASC

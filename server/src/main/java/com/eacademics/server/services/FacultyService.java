@@ -2,6 +2,7 @@ package com.eacademics.server.services;
 
 import com.eacademics.server.dto.CreateFacultyRequest;
 import com.eacademics.server.dto.FacultyResponse;
+import com.eacademics.server.dto.FacultySelfRequest;
 import com.eacademics.server.dto.FacultyStatusRequest;
 import com.eacademics.server.dto.UpdateFacultyRequest;
 import com.eacademics.server.entity.Account;
@@ -80,6 +81,60 @@ public class FacultyService {
 
         Faculty saved = facultyRepository.saveAndFlush(faculty);
         return FacultyResponse.from(saved);
+    }
+
+    @Transactional
+    public FacultyResponse submitSelfRequest(UUID userId, FacultySelfRequest request) {
+        Objects.requireNonNull(userId, "User id is required");
+        Objects.requireNonNull(request, "FacultySelfRequest is required");
+        Account user = accountRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User account not found with id: " + userId));
+        if (user.getAccountStatus() != Account.Status.ACTIVE) {
+            throw new IllegalArgumentException("Inactive account cannot submit a faculty access request");
+        }
+        if (studentRepository.existsByUserId(user.getId())) {
+            throw new DuplicateResourceException("Account is already enrolled as a student");
+        }
+        if (facultyRepository.existsByUserId(user.getId())) {
+            throw new DuplicateResourceException("Faculty request or profile already exists for this account");
+        }
+
+        Department department = findActiveDepartment(request.departmentId());
+        Faculty pending = Faculty.selfRequest(user, department, request.employeeCode(), request.designation());
+        if (facultyRepository.existsByEmployeeCodeIgnoreCase(pending.getEmployeeCode())) {
+            throw new DuplicateResourceException("Employee code already exists: " + pending.getEmployeeCode());
+        }
+
+        Faculty saved = facultyRepository.saveAndFlush(pending);
+        return FacultyResponse.from(saved);
+    }
+
+    @Transactional
+    public FacultyResponse updateSelfRequest(UUID userId, FacultySelfRequest request) {
+        Objects.requireNonNull(userId, "User id is required");
+        Objects.requireNonNull(request, "FacultySelfRequest is required");
+        Faculty faculty = facultyRepository.findByUserIdWithDetails(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Faculty request not found for user: " + userId));
+
+        String normalizedCode = Faculty.normalizeEmployeeCode(request.employeeCode());
+        if (facultyRepository.existsByEmployeeCodeIgnoreCaseAndIdNot(normalizedCode, faculty.getId())) {
+            throw new DuplicateResourceException("Employee code already exists: " + normalizedCode);
+        }
+        Department department = findActiveDepartment(request.departmentId());
+        faculty.updatePendingRequest(department, normalizedCode, request.designation());
+        Faculty saved = facultyRepository.saveAndFlush(faculty);
+        return FacultyResponse.from(saved);
+    }
+
+    @Transactional
+    public void cancelSelfRequest(UUID userId) {
+        Objects.requireNonNull(userId, "User id is required");
+        Faculty faculty = facultyRepository.findByUserIdWithDetails(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Faculty request not found for user: " + userId));
+        if (faculty.isVerifiedActive() || faculty.getVerificationStatus().name().equals("VERIFIED")) {
+            throw new IllegalArgumentException("Verified faculty profiles cannot be cancelled here");
+        }
+        facultyRepository.delete(faculty);
     }
 
     public List<FacultyResponse> getAll(Long departmentId, boolean activeOnly) {

@@ -187,6 +187,8 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
   }
 
   const pendingStudentsList = students.filter((s) => s.verificationStatus === 'PENDING' && s.active)
+  const pendingFacultyList = faculty.filter((f) => f.verificationStatus === 'PENDING' && f.active)
+  const totalPendingPeople = pendingStudentsList.length + pendingFacultyList.length
 
   return (
     <div className="adm-shell">
@@ -245,8 +247,8 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
               onClick={() => setTab(t.id)}
             >
               {t.label}
-              {t.id === 'people' && pendingStudentsList.length > 0
-                ? ` (${pendingStudentsList.length} pending)`
+              {t.id === 'people' && totalPendingPeople > 0
+                ? ` (${totalPendingPeople} pending)`
                 : ''}
             </button>
           ))}
@@ -254,6 +256,21 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
 
         {tab === 'overview' && overview && (
           <>
+            {pendingFacultyList.length > 0 && (
+              <div className="adm-alert adm-alert-warn" role="status" style={{ marginBottom: 14 }}>
+                <span>
+                  <strong>Action needed:</strong> {pendingFacultyList.length} faculty access request(s) awaiting Admin verification before they can access campus tools.
+                </span>
+                <button
+                  type="button"
+                  className="adm-btn adm-btn-sm adm-btn-primary"
+                  onClick={() => setTab('people')}
+                >
+                  Review Faculty Requests
+                </button>
+              </div>
+            )}
+
             <div className="adm-grid-kpi">
               <div className="adm-kpi">
                 <div className="adm-kpi-label">Registered Accounts</div>
@@ -273,7 +290,7 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
               <div className="adm-kpi">
                 <div className="adm-kpi-label">Faculty</div>
                 <div className="adm-kpi-value">{overview.activeFaculty}</div>
-                <div className="adm-kpi-sub">{overview.totalFaculty} total records</div>
+                <div className="adm-kpi-sub">{overview.pendingFaculty || 0} pending · {overview.totalFaculty} total records</div>
               </div>
               <div className="adm-kpi">
                 <div className="adm-kpi-label">Students</div>
@@ -288,6 +305,45 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
             </div>
 
             <div className="adm-grid-2">
+              <div className="adm-card">
+                <div className="adm-card-header">
+                  <h3 className="adm-title">Pending Faculty Requests ({pendingFacultyList.length})</h3>
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn-sm adm-btn-primary"
+                    onClick={() => setTab('people')}
+                  >
+                    Review Faculty
+                  </button>
+                </div>
+                {pendingFacultyList.length === 0 ? (
+                  <p className="adm-muted" style={{ margin: 0 }}>No pending faculty verification requests.</p>
+                ) : (
+                  <div className="adm-table-wrap">
+                    <table className="adm-table">
+                      <thead>
+                        <tr>
+                          <th>Code</th>
+                          <th>Name</th>
+                          <th>Department</th>
+                          <th>Designation</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pendingFacultyList.slice(0, 6).map((f) => (
+                          <tr key={f.id}>
+                            <td className="adm-mono">{f.employeeCode}</td>
+                            <td>{f.displayName || f.username}</td>
+                            <td><span className="adm-badge adm-badge-blue">{f.departmentCode}</span></td>
+                            <td className="adm-muted">{f.designation}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
               <div className="adm-card">
                 <div className="adm-card-header">
                   <h3 className="adm-title">Pending Student Verifications ({pendingStudentsList.length})</h3>

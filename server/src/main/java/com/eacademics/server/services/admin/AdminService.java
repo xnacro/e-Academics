@@ -1,5 +1,6 @@
 package com.eacademics.server.services.admin;
 
+import com.eacademics.server.dto.FacultyResponse;
 import com.eacademics.server.dto.StudentResponse;
 import com.eacademics.server.dto.admin.AccountStatusRequest;
 import com.eacademics.server.dto.admin.AdminAuditLogResponse;
@@ -11,6 +12,7 @@ import com.eacademics.server.dto.admin.AdminUserSummaryResponse;
 import com.eacademics.server.dto.admin.GrantAdminRequest;
 import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
 import com.eacademics.server.dto.admin.ToggleCrRequest;
+import com.eacademics.server.dto.admin.VerifyFacultyRequest;
 import com.eacademics.server.entity.Account;
 import com.eacademics.server.entity.AttendanceSession;
 import com.eacademics.server.entity.Department;
@@ -22,6 +24,7 @@ import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.entity.admin.AdminAuditLog;
 import com.eacademics.server.enums.AttendanceSessionStatus;
+import com.eacademics.server.enums.FacultyVerificationStatus;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.exception.DuplicateResourceException;
 import com.eacademics.server.exception.ResourceNotFoundException;
@@ -124,7 +127,10 @@ public class AdminService {
 
         List<Faculty> faculties = facultyRepository.findAllWithDetails(false);
         long totalFaculty = faculties.size();
-        long activeFaculty = faculties.stream().filter(Faculty::isActive).count();
+        long activeFaculty = faculties.stream().filter(Faculty::isVerifiedActive).count();
+        long pendingFaculty = faculties.stream()
+                .filter(f -> f.isActive() && f.getVerificationStatus() == FacultyVerificationStatus.PENDING)
+                .count();
 
         List<Student> students = studentRepository.findFilteredWithDetails(null, null, null, false);
         long totalStudents = students.size();
@@ -154,6 +160,7 @@ public class AdminService {
                 activeSemesters,
                 totalFaculty,
                 activeFaculty,
+                pendingFaculty,
                 totalStudents,
                 verifiedStudents,
                 pendingStudents,
@@ -354,6 +361,34 @@ public class AdminService {
         return StudentResponse.from(saved);
     }
 
+    @Transactional
+    public FacultyResponse verifyFaculty(UUID actorAdminId, Long facultyId, VerifyFacultyRequest request) {
+        Objects.requireNonNull(request, "VerifyFacultyRequest is required");
+        if (facultyId == null || facultyId <= 0) {
+            throw new IllegalArgumentException("Faculty id must be a positive number");
+        }
+        Admin actorAdmin = findActiveAdmin(actorAdminId);
+        Faculty faculty = facultyRepository.findByIdWithDetails(facultyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Faculty request not found with id: " + facultyId));
+
+        boolean approved = Boolean.TRUE.equals(request.approved());
+        Instant now = Instant.now();
+        if (approved) {
+            faculty.verifyByAdmin(actorAdmin, now, request.remarks());
+        } else {
+            faculty.rejectByAdmin(actorAdmin, now, request.remarks());
+        }
+        Faculty saved = facultyRepository.saveAndFlush(faculty);
+        recordAudit(
+                actorAdmin,
+                approved ? "FACULTY_VERIFIED" : "FACULTY_REJECTED",
+                "FACULTY",
+                saved.getId().toString(),
+                (approved ? "Approved faculty access for " : "Rejected faculty request for ")
+                        + saved.getUser().getPrimaryEmail() + " (" + saved.getEmployeeCode() + ")");
+        return FacultyResponse.from(saved);
+    }
+
     public List<AdminAuditLogResponse> getAuditLogs(int limit) {
         int clamped = Math.max(1, Math.min(limit, 200));
         return auditLogRepository.findRecentWithActor(PageRequest.of(0, clamped)).stream()
@@ -416,6 +451,7 @@ public class AdminService {
                 faculty == null ? null : faculty.getId(),
                 faculty == null ? null : faculty.getDepartment().getCode(),
                 faculty != null && faculty.isActive(),
+                faculty == null ? null : faculty.getVerificationStatus(),
                 student != null,
                 student == null ? null : student.getId(),
                 student == null ? null : student.getRollNumber(),
@@ -433,6 +469,7 @@ public class AdminService {
         return switch (role) {
             case "ALL" -> true;
             case "FACULTY" -> u.faculty();
+            case "PENDING_FACULTY" -> u.faculty() && u.facultyVerificationStatus() == FacultyVerificationStatus.PENDING;
             case "STUDENT" -> u.student();
             case "PENDING_STUDENT" -> u.student() && u.studentVerificationStatus() == StudentVerificationStatus.PENDING;
             case "CR" -> u.student() && u.cr();

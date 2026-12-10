@@ -14,6 +14,7 @@ public record AdminOverviewResponse(
         long activeSemesters,
         long totalFaculty,
         long activeFaculty,
+        long pendingFaculty,
         long totalStudents,
         long verifiedStudents,
         long pendingStudents,

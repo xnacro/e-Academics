@@ -11,8 +11,10 @@ import com.eacademics.server.dto.admin.GrantAdminRequest;
 import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
 import com.eacademics.server.dto.admin.ToggleCrRequest;
 import com.eacademics.server.entity.Account;
+import com.eacademics.server.entity.Department;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.admin.Admin;
+import com.eacademics.server.enums.FacultyVerificationStatus;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.repository.AcademicYearRepository;
 import com.eacademics.server.repository.AccountRepository;
@@ -83,6 +85,9 @@ class AdminWorkflowTests {
 
     @Autowired
     private AccountRepository accountRepository;
+
+    @Autowired
+    private DepartmentRepository departmentRepository;
 
     private final Pbkdf2PasswordEncoder passwordEncoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
     private MockMvc mockMvc;
@@ -289,5 +294,85 @@ class AdminWorkflowTests {
         IllegalArgumentException crErr = assertThrows(IllegalArgumentException.class,
                 () -> service.toggleStudentCr(superId, 77L, new ToggleCrRequest(true)));
         assertTrue(crErr.getMessage().contains("VERIFIED"));
+    }
+
+    @Test
+    void pendingFacultyRequestHasZeroPrivilegeUntilAdminApproves() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Account applicant = authService.createAccount("prof." + suffix + "@example.com", "Dr. Applicant");
+        accountRepository.flush();
+
+        Department department = departmentRepository.saveAndFlush(
+                new Department("FC_" + suffix.toUpperCase(), "Faculty Check Dept " + suffix, "Test Department"));
+        Admin superAdmin = adminRepository.findFirstBySuperAdminTrueOrderByCreatedAtAsc()
+                .orElseGet(() -> adminRepository.saveAndFlush(new Admin(
+                        "super." + suffix + "@example.com",
+                        "Super Admin",
+                        passwordEncoder.encode("SuperPass#5678"),
+                        true,
+                        null,
+                        "Test")));
+
+        String applicantToken = jwtTokenService.issueAccessToken(applicant);
+        String adminToken = jwtTokenService.issueAdminToken(superAdmin);
+
+        String responseBody = mockMvc.perform(post("/api/faculty/request")
+                        .header("Authorization", "Bearer " + applicantToken)
+                        .contentType("application/json")
+                        .content("{\"departmentId\":" + department.getId()
+                                + ",\"employeeCode\":\"EMP-" + suffix.toUpperCase()
+                                + "\",\"designation\":\"Assistant Professor\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.verificationStatus").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+
+        Long facultyId = new tools.jackson.databind.ObjectMapper().readTree(responseBody).get("id").asLong();
+
+        // Context shows the pending request, but every faculty API MUST reject with 403 while PENDING.
+        mockMvc.perform(get("/api/account/campus-context")
+                        .header("Authorization", "Bearer " + applicantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.faculty.verificationStatus").value("PENDING"));
+
+        mockMvc.perform(get("/api/students")
+                        .header("Authorization", "Bearer " + applicantToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/faculty-classes")
+                        .header("Authorization", "Bearer " + applicantToken)
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/attendance-sessions")
+                        .header("Authorization", "Bearer " + applicantToken)
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+
+        // Campus applicant cannot self-approve via admin verify route.
+        mockMvc.perform(patch("/api/admin/faculty/" + facultyId + "/verify")
+                        .header("Authorization", "Bearer " + applicantToken)
+                        .contentType("application/json")
+                        .content("{\"approved\":true,\"remarks\":\"Self\"}"))
+                .andExpect(status().isForbidden());
+
+        // Admin Overview reflects pendingFaculty notification count, and Admin approves it.
+        mockMvc.perform(get("/api/admin/overview")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pendingFaculty").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
+        mockMvc.perform(patch("/api/admin/faculty/" + facultyId + "/verify")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType("application/json")
+                        .content("{\"approved\":true,\"remarks\":\"ID verified\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verificationStatus").value(FacultyVerificationStatus.VERIFIED.name()));
+
+        // Verified faculty immediately gains ROLE_FACULTY access cleanly.
+        mockMvc.perform(get("/api/students")
+                        .header("Authorization", "Bearer " + applicantToken))
+                .andExpect(status().isOk());
     }
 }

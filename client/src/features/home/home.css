@@ -2064,3 +2064,40 @@
     grid-template-columns: 1fr;
   }
 }
+
+.campus-role-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1.5px solid #e2e1da;
+  background: #ffffff;
+  color: inherit;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.campus-role-option:hover {
+  transform: translateY(-1px);
+  border-color: #1c1d24;
+  box-shadow: 0 8px 20px rgba(24, 25, 31, 0.08);
+}
+
+.campus-role-option strong {
+  display: block;
+  font-size: 14.5px;
+  margin-bottom: 4px;
+}
+
+.campus-role-option p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #5b5e6b;
+}
+
+.campus-role-option .home-tile-icon {
+  flex-shrink: 0;
+}

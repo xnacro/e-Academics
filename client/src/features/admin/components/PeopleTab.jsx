@@ -3,6 +3,7 @@ import {
   getStudentVerificationLogs,
   toggleFacultyStatus,
   toggleStudentCr,
+  verifyFaculty,
   verifyStudent,
 } from '../services/adminApi'
 
@@ -17,6 +18,10 @@ export function PeopleTab({
 }) {
   const [busyKey, setBusyKey] = useState('')
   const [facultyDeptFilter, setFacultyDeptFilter] = useState('')
+  const [facultyStatusFilter, setFacultyStatusFilter] = useState('ALL')
+  const [facultyReview, setFacultyReview] = useState(null)
+  const [facultyApproved, setFacultyApproved] = useState(true)
+  const [facultyRemarks, setFacultyRemarks] = useState('')
   const [studentDeptFilter, setStudentDeptFilter] = useState('')
   const [studentSemFilter, setStudentSemFilter] = useState('')
   const [studentStatusFilter, setStudentStatusFilter] = useState('ALL')
@@ -26,10 +31,12 @@ export function PeopleTab({
   const [logsModal, setLogsModal] = useState(null)
 
   const filteredFaculty = useMemo(() => {
-    return faculty.filter(
-      (f) => !facultyDeptFilter || String(f.departmentId) === facultyDeptFilter,
-    )
-  }, [faculty, facultyDeptFilter])
+    return faculty.filter((f) => {
+      if (facultyDeptFilter && String(f.departmentId) !== facultyDeptFilter) return false
+      if (facultyStatusFilter !== 'ALL' && f.verificationStatus !== facultyStatusFilter) return false
+      return true
+    })
+  }, [faculty, facultyDeptFilter, facultyStatusFilter])
 
   const filteredStudents = useMemo(() => {
     return students.filter((s) => {
@@ -45,6 +52,34 @@ export function PeopleTab({
     try {
       await toggleFacultyStatus(token, f.id, !f.active)
       onNotify('success', `Faculty ${f.displayName} marked ${f.active ? 'inactive' : 'active'}.`)
+      await onRefreshAll()
+    } catch (err) {
+      onNotify('error', err.message)
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  function openFacultyReview(member, approved) {
+    setFacultyReview(member)
+    setFacultyApproved(approved)
+    setFacultyRemarks(approved ? 'Faculty credentials verified by Admin' : '')
+  }
+
+  async function submitFacultyReview(event) {
+    event.preventDefault()
+    if (!facultyReview) return
+    setBusyKey('fac-verify-' + facultyReview.id)
+    try {
+      await verifyFaculty(token, facultyReview.id, {
+        approved: facultyApproved,
+        remarks: facultyRemarks.trim() || null,
+      })
+      onNotify(
+        'success',
+        `${facultyReview.displayName || facultyReview.employeeCode} marked ${facultyApproved ? 'VERIFIED' : 'REJECTED'}.`,
+      )
+      setFacultyReview(null)
       await onRefreshAll()
     } catch (err) {
       onNotify('error', err.message)
@@ -117,20 +152,33 @@ export function PeopleTab({
       <div className="adm-card">
         <div className="adm-card-header">
           <div>
-            <h3 className="adm-title">Faculty Members ({filteredFaculty.length})</h3>
-            <span className="adm-muted">To promote a registered user to Faculty, use the Users & Roles tab.</span>
+            <h3 className="adm-title">Faculty Members & Requests ({filteredFaculty.length})</h3>
+            <span className="adm-muted">Approve self-submitted faculty requests or assign faculty directly in Users & Roles.</span>
           </div>
-          <select
-            className="adm-select"
-            style={{ width: 220 }}
-            value={facultyDeptFilter}
-            onChange={(e) => setFacultyDeptFilter(e.target.value)}
-          >
-            <option value="">All Departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
-            ))}
-          </select>
+          <div className="adm-row">
+            <select
+              className="adm-select"
+              style={{ width: 200 }}
+              value={facultyDeptFilter}
+              onChange={(e) => setFacultyDeptFilter(e.target.value)}
+            >
+              <option value="">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+              ))}
+            </select>
+            <select
+              className="adm-select"
+              style={{ width: 150 }}
+              value={facultyStatusFilter}
+              onChange={(e) => setFacultyStatusFilter(e.target.value)}
+            >
+              <option value="ALL">All Verification</option>
+              <option value="PENDING">PENDING</option>
+              <option value="VERIFIED">VERIFIED</option>
+              <option value="REJECTED">REJECTED</option>
+            </select>
+          </div>
         </div>
 
         <div className="adm-table-wrap">
@@ -141,15 +189,15 @@ export function PeopleTab({
                 <th>Employee Code</th>
                 <th>Department</th>
                 <th>Designation</th>
-                <th>Assigned By</th>
-                <th>Status</th>
-                <th>Action</th>
+                <th>Verification</th>
+                <th>Account</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredFaculty.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="adm-muted">No faculty records yet.</td>
+                  <td colSpan={7} className="adm-muted">No faculty records match these filters.</td>
                 </tr>
               ) : (
                 filteredFaculty.map((f) => (
@@ -161,21 +209,60 @@ export function PeopleTab({
                     <td className="adm-mono">{f.employeeCode}</td>
                     <td><span className="adm-badge adm-badge-blue">{f.departmentCode}</span></td>
                     <td>{f.designation}</td>
-                    <td className="adm-muted">{f.assignedByName || '—'}</td>
+                    <td>
+                      <span
+                        className={`adm-badge ${
+                          f.verificationStatus === 'VERIFIED'
+                            ? 'adm-badge-green'
+                            : f.verificationStatus === 'PENDING'
+                              ? 'adm-badge-amber'
+                              : 'adm-badge-red'
+                        }`}
+                      >
+                        {f.verificationStatus || 'VERIFIED'}
+                      </span>
+                      {(f.verifiedByName || f.assignedByName) && (
+                        <div className="adm-muted" style={{ fontSize: 11 }}>
+                          by {f.verifiedByName || f.assignedByName}
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <span className={`adm-badge ${f.active ? 'adm-badge-green' : 'adm-badge-gray'}`}>
                         {f.active ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className={`adm-btn adm-btn-sm ${f.active ? 'adm-btn-danger' : 'adm-btn-success'}`}
-                        disabled={busyKey === 'fac-' + f.id}
-                        onClick={() => handleToggleFaculty(f)}
-                      >
-                        {f.active ? 'Deactivate' : 'Activate'}
-                      </button>
+                      <div className="adm-row" style={{ gap: 6 }}>
+                        {f.verificationStatus !== 'VERIFIED' && (
+                          <>
+                            <button
+                              type="button"
+                              className="adm-btn adm-btn-sm adm-btn-success"
+                              onClick={() => openFacultyReview(f, true)}
+                            >
+                              Approve
+                            </button>
+                            {f.verificationStatus === 'PENDING' && (
+                              <button
+                                type="button"
+                                className="adm-btn adm-btn-sm adm-btn-danger"
+                                onClick={() => openFacultyReview(f, false)}
+                              >
+                                Reject
+                              </button>
+                            )}
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className={`adm-btn adm-btn-sm ${f.active ? 'adm-btn-danger' : 'adm-btn-success'}`}
+                          disabled={busyKey === 'fac-' + f.id}
+                          onClick={() => handleToggleFaculty(f)}
+                        >
+                          {f.active ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -333,6 +420,47 @@ export function PeopleTab({
           </table>
         </div>
       </div>
+
+      {facultyReview && (
+        <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="adm-modal">
+            <div className="adm-card-header">
+              <h3 className="adm-title">
+                {facultyApproved ? 'Approve Faculty Access' : 'Reject Faculty Request'}
+              </h3>
+              <button type="button" className="adm-btn adm-btn-sm" onClick={() => setFacultyReview(null)}>
+                Close
+              </button>
+            </div>
+            <p className="adm-muted">
+              Applicant: <strong>{facultyReview.displayName}</strong> ({facultyReview.employeeCode} · {facultyReview.departmentCode} · {facultyReview.designation})
+            </p>
+            <form onSubmit={submitFacultyReview} className="adm-field" style={{ gap: 10 }}>
+              <div className="adm-field">
+                <label>Remarks {facultyApproved ? '(optional)' : '(recommended)'}</label>
+                <input
+                  className="adm-input"
+                  value={facultyRemarks}
+                  onChange={(e) => setFacultyRemarks(e.target.value)}
+                  placeholder="Faculty ID verified / mismatch in employee code..."
+                />
+              </div>
+              <div className="adm-row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
+                <button type="button" className="adm-btn" onClick={() => setFacultyReview(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={`adm-btn ${facultyApproved ? 'adm-btn-success' : 'adm-btn-danger'}`}
+                  disabled={busyKey === 'fac-verify-' + facultyReview.id}
+                >
+                  {facultyApproved ? 'Confirm Approve' : 'Confirm Reject'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {reviewTarget && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">

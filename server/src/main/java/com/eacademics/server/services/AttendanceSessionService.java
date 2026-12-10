@@ -868,8 +868,9 @@ public class AttendanceSessionService {
         if (!facultyClass.isActive()) {
             throw new IllegalArgumentException("Cannot start attendance session for an inactive class");
         }
-        if (!facultyClass.getFaculty().isActive()) {
-            throw new IllegalArgumentException("Cannot start attendance session for an inactive faculty member");
+        if (!facultyClass.getFaculty().isVerifiedActive()) {
+            throw new IllegalArgumentException(
+                    "Cannot start attendance session for an unverified or inactive faculty member");
         }
         return facultyClass;
     }

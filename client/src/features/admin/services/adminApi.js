@@ -49,6 +49,8 @@ export const toggleSemesterStatus = (token, id, active) =>
 export const listFaculty = (token, departmentId = null, activeOnly = false) =>
   apiRequest('/faculty' + buildQuery({ departmentId, activeOnly }), 'GET', token)
 export const assignFaculty = (token, payload) => apiRequest('/faculty', 'POST', token, payload)
+export const verifyFaculty = (token, id, payload) =>
+  apiRequest(`/admin/faculty/${id}/verify`, 'PATCH', token, payload)
 export const toggleFacultyStatus = (token, id, active) =>
   apiRequest(`/faculty/${id}/status`, 'PATCH', token, { active })
 

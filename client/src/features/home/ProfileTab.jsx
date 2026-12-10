@@ -231,8 +231,15 @@ export function ProfileTab({ token, profile, student, faculty, onProfileUpdated,
             <div>
               <dt><Icon name="cap"/>Faculty Role</dt>
               <dd>
-                <span>{faculty.departmentCode} · {faculty.designation || 'Faculty'}</span>
-                <em className="mini-pill ok">{faculty.employeeCode || 'FACULTY'}</em>
+                <span>
+                  {faculty.departmentCode} · {faculty.designation || 'Faculty'}
+                  {faculty.employeeCode ? ` · ${faculty.employeeCode}` : ''}
+                </span>
+                <em className={`mini-pill ${faculty.verificationStatus === 'VERIFIED' ? 'ok' : ''}`}>
+                  {faculty.verificationStatus === 'VERIFIED'
+                    ? 'VERIFIED'
+                    : (faculty.verificationStatus || 'PENDING')}
+                </em>
               </dd>
             </div>
           )}

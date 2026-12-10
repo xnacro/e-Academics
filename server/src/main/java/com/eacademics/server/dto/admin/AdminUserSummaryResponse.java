@@ -1,6 +1,7 @@
 package com.eacademics.server.dto.admin;
 
 import com.eacademics.server.entity.Account;
+import com.eacademics.server.enums.FacultyVerificationStatus;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import java.time.Instant;
 import java.util.UUID;
@@ -23,6 +24,7 @@ public record AdminUserSummaryResponse(
         Long facultyId,
         String facultyDepartmentCode,
         boolean facultyActive,
+        FacultyVerificationStatus facultyVerificationStatus,
         boolean student,
         Long studentId,
         String studentRollNumber,

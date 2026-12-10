@@ -12,6 +12,7 @@ import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.StudentVerificationLog;
 import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.ActorRole;
+import com.eacademics.server.enums.FacultyVerificationStatus;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.exception.DuplicateResourceException;
 import com.eacademics.server.exception.ResourceNotFoundException;
@@ -261,13 +262,15 @@ public class StudentService {
     }
 
     private ActorRole resolveVerifierRole(Account actor, boolean adminOverride) {
-        if (facultyRepository.existsByUserIdAndActiveTrue(actor.getId())) {
+        if (facultyRepository.existsByUserIdAndActiveTrueAndVerificationStatus(
+                actor.getId(), FacultyVerificationStatus.VERIFIED)) {
             return ActorRole.FACULTY;
         }
         if (adminOverride) {
             return ActorRole.ADMIN;
         }
-        throw new IllegalArgumentException("Only an active faculty member or authorized admin can verify students");
+        throw new IllegalArgumentException(
+                "Only a verified active faculty member or authorized admin can verify students");
     }
 
     private void recordLog(

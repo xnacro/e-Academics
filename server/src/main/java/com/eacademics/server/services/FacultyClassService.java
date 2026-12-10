@@ -253,8 +253,8 @@ public class FacultyClassService {
         }
         Faculty faculty = facultyRepository.findByIdWithDetails(facultyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Faculty not found with id: " + facultyId));
-        if (!faculty.isActive()) {
-            throw new IllegalArgumentException("Cannot assign class to an inactive faculty member");
+        if (!faculty.isVerifiedActive()) {
+            throw new IllegalArgumentException("Faculty account must be verified and active before creating classes");
         }
         return faculty;
     }

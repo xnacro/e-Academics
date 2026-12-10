@@ -8,7 +8,7 @@ import {
   FacultyCalendarPanel,
   FacultyLivePanel,
 } from './components/FacultyWorkspace'
-import { StudentEnrollmentCard } from './components/StudentEnrollmentCard'
+import { RoleOnboardingCard } from './components/RoleOnboardingCard'
 import {
   StudentAcademicPanel,
   StudentCalendarPanel,
@@ -79,7 +79,7 @@ async function fetchCampusWorkspace(token) {
   const ctx = await getCampusContext(token)
   const userId = ctx.profile?.userId
 
-  if (ctx.faculty) {
+  if (ctx.faculty && ctx.faculty.verificationStatus === 'VERIFIED') {
     const [departments, semesters, classes, sessions, timetable, departmentStudents] = await Promise.all([
       listDepartments(token, true),
       listSemesters(token, true),
@@ -181,7 +181,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   }, [token, replayKey])
 
   const profile = workspace.context?.profile || initialProfile
-  const faculty = workspace.context?.faculty || null
+  const rawFaculty = workspace.context?.faculty || null
+  const faculty = rawFaculty && rawFaculty.verificationStatus === 'VERIFIED' ? rawFaculty : null
+  const pendingFaculty = rawFaculty && rawFaculty.verificationStatus !== 'VERIFIED' ? rawFaculty : null
   const student = workspace.context?.student || null
 
   const tab = navState.history[navState.index]
@@ -329,6 +331,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
 
   const alertCount =
     (faculty ? facultyStats.pendingStudents + facultyStats.openCount : workspace.studentData.openSessions.length) +
+    (pendingFaculty ? 1 : 0) +
     (!profile?.emailVerified ? 1 : 0)
 
   return (
@@ -437,6 +440,19 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
               </>
             ) : (
               <>
+                {pendingFaculty && (
+                  <div className="alert-row">
+                    <span className="alert-dot amber" />
+                    <div>
+                      <p>
+                        {pendingFaculty.verificationStatus === 'REJECTED'
+                          ? `Faculty request rejected${pendingFaculty.verificationRemarks ? `: ${pendingFaculty.verificationRemarks}` : '.'}`
+                          : `Faculty request (${pendingFaculty.employeeCode} · ${pendingFaculty.departmentCode}) is pending Admin approval.`}
+                      </p>
+                      <span>Faculty verification</span>
+                    </div>
+                  </div>
+                )}
                 {workspace.studentData.openSessions.length > 0 ? (
                   workspace.studentData.openSessions.map((s) => (
                     <div key={s.id} className="alert-row">
@@ -531,13 +547,18 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                     {faculty && (
                       <span className="id-chip dark">Faculty · {faculty.departmentCode}</span>
                     )}
+                    {pendingFaculty && (
+                      <span className="id-chip dark">
+                        Faculty {pendingFaculty.verificationStatus} · {pendingFaculty.departmentCode}
+                      </span>
+                    )}
                     {student && (
                       <span className="id-chip dark">
                         {student.rollNumber}
                         {student.registrationNumber ? ` · ${student.registrationNumber}` : ''}
                       </span>
                     )}
-                    {!faculty && !student && profile?.username && (
+                    {!faculty && !pendingFaculty && !student && profile?.username && (
                       <span className="id-chip dark">@{profile.username}</span>
                     )}
                   </div>
@@ -555,7 +576,15 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                   </div>
                   <div className="home-polaroid-caption">
                     <strong>{collegeShort}</strong>
-                    <span>{student ? student.rollNumber : faculty ? faculty.departmentCode : `@${profile?.username || 'campus'}`}</span>
+                    <span>
+                      {student
+                        ? student.rollNumber
+                        : faculty
+                          ? faculty.departmentCode
+                          : pendingFaculty
+                            ? pendingFaculty.employeeCode
+                            : `@${profile?.username || 'campus'}`}
+                    </span>
                   </div>
                 </button>
               </section>
@@ -585,11 +614,11 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
               )}
 
               {!workspace.loading && !faculty && !student && profile?.userId && (
-                <StudentEnrollmentCard
-                  key={`enroll-${workspace.departments.length}-${workspace.semesters.length}`}
+                <RoleOnboardingCard
+                  key={`role-${pendingFaculty?.verificationStatus || 'new'}-${workspace.departments.length}-${workspace.semesters.length}`}
                   token={token}
                   userId={profile.userId}
-                  student={null}
+                  pendingFaculty={pendingFaculty}
                   departments={workspace.departments}
                   semesters={workspace.semesters}
                   onSaved={reloadWorkspace}
@@ -739,18 +768,20 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                           <strong>{profile?.displayName || firstName}</strong>
                           <span
                             className={`pass-verify ${
-                              faculty || student?.verificationStatus === 'VERIFIED' || profile?.emailVerified
+                              faculty || student?.verificationStatus === 'VERIFIED' || (!pendingFaculty && profile?.emailVerified)
                                 ? 'ok'
                                 : ''
                             }`}
                           >
                             {faculty
                               ? 'FACULTY'
-                              : student
-                                ? student.verificationStatus
-                                : profile?.emailVerified
-                                  ? 'Verified Email'
-                                  : 'Unverified'}
+                              : pendingFaculty
+                                ? `FACULTY ${pendingFaculty.verificationStatus}`
+                                : student
+                                  ? student.verificationStatus
+                                  : profile?.emailVerified
+                                    ? 'Verified Email'
+                                    : 'Unverified'}
                           </span>
                         </div>
                         <p className="pass-line">{profile?.email || 'No email synced'}</p>
@@ -761,7 +792,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                                 .join(' · ')
                             : faculty
                               ? `${faculty.departmentCode} · ${faculty.employeeCode || faculty.designation || 'Faculty'}`
-                              : `${profile?.phoneNumber || 'Phone not added'} • ${branchShort}`}
+                              : pendingFaculty
+                                ? `${pendingFaculty.departmentCode} · ${pendingFaculty.employeeCode} · Pending Approval`
+                                : `${profile?.phoneNumber || 'Phone not added'} • ${branchShort}`}
                         </p>
                       </div>
                     </div>
@@ -811,6 +844,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                   token={token}
                   userId={profile?.userId}
                   student={student}
+                  pendingFaculty={pendingFaculty}
                   departments={workspace.departments}
                   semesters={workspace.semesters}
                   classes={workspace.studentData.classes}
@@ -850,6 +884,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
               ) : (
                 <StudentCalendarPanel
                   student={student}
+                  pendingFaculty={pendingFaculty}
                   timetable={workspace.studentData.timetable}
                 />
               )}
@@ -912,14 +947,14 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
           )}
 
           {tab === 'profile' && (
-            <ProfileTab
-              token={token}
-              profile={profile}
-              student={student}
-              faculty={faculty}
-              onProfileUpdated={onProfileUpdated}
-              onSignOut={onSignOut}
-            />
+              <ProfileTab
+                token={token}
+                profile={profile}
+                student={student}
+                faculty={rawFaculty}
+                onProfileUpdated={onProfileUpdated}
+                onSignOut={onSignOut}
+              />
           )}
         </main>
 

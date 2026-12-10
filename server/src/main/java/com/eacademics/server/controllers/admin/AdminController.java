@@ -1,5 +1,6 @@
 package com.eacademics.server.controllers.admin;
 
+import com.eacademics.server.dto.FacultyResponse;
 import com.eacademics.server.dto.StudentResponse;
 import com.eacademics.server.dto.admin.AccountStatusRequest;
 import com.eacademics.server.dto.admin.AdminAuditLogResponse;
@@ -11,6 +12,7 @@ import com.eacademics.server.dto.admin.AdminUserSummaryResponse;
 import com.eacademics.server.dto.admin.GrantAdminRequest;
 import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
 import com.eacademics.server.dto.admin.ToggleCrRequest;
+import com.eacademics.server.dto.admin.VerifyFacultyRequest;
 import com.eacademics.server.services.admin.AdminService;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -103,6 +105,14 @@ public class AdminController {
             @PathVariable Long studentId,
             @Valid @RequestBody ToggleCrRequest request) {
         return adminService.toggleStudentCr(extractAdminId(jwt), studentId, request);
+    }
+
+    @PatchMapping("/faculty/{facultyId}/verify")
+    public FacultyResponse verifyFaculty(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long facultyId,
+            @Valid @RequestBody VerifyFacultyRequest request) {
+        return adminService.verifyFaculty(extractAdminId(jwt), facultyId, request);
     }
 
     @GetMapping("/audit-logs")

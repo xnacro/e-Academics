@@ -5,6 +5,7 @@ import {
   joinClassByCode,
   markAttendance,
 } from '../services/campusApi'
+import { RoleOnboardingCard } from './RoleOnboardingCard'
 import { StudentEnrollmentCard } from './StudentEnrollmentCard'
 
 const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
@@ -156,6 +157,7 @@ export function StudentAcademicPanel({
   token,
   userId,
   student,
+  pendingFaculty,
   departments,
   semesters,
   classes,
@@ -198,14 +200,26 @@ export function StudentAcademicPanel({
           </p>
         </div>
 
-        <StudentEnrollmentCard
-          token={token}
-          userId={userId}
-          student={student}
-          departments={departments}
-          semesters={semesters}
-          onSaved={onReload}
-        />
+        {student ? (
+          <StudentEnrollmentCard
+            token={token}
+            userId={userId}
+            student={student}
+            departments={departments}
+            semesters={semesters}
+            onSaved={onReload}
+          />
+        ) : (
+          <RoleOnboardingCard
+            key={`role-${pendingFaculty?.verificationStatus || 'new'}-${departments.length}-${semesters.length}`}
+            token={token}
+            userId={userId}
+            pendingFaculty={pendingFaculty}
+            departments={departments}
+            semesters={semesters}
+            onSaved={onReload}
+          />
+        )}
       </div>
 
       {student && (
@@ -324,15 +338,20 @@ export function StudentAcademicPanel({
   )
 }
 
-export function StudentCalendarPanel({ student, timetable }) {
+export function StudentCalendarPanel({ student, pendingFaculty, timetable }) {
   const [todayName] = useState(() => WEEKDAYS[(new Date().getDay() + 6) % 7])
 
   if (!student) {
+    const rejected = pendingFaculty?.verificationStatus === 'REJECTED'
     return (
       <div className="bento-card">
         <h3>Weekly Timetable</h3>
         <p className="campus-subtext">
-          Complete your student enrollment under the Academic tab first to view your branch timetable.
+          {pendingFaculty
+            ? rejected
+              ? 'Your faculty request was rejected. Update your request or switch to Student in Home or Academic.'
+              : 'Your faculty verification request is pending Campus Admin approval. Faculty timetable unlocks once approved.'
+            : 'Complete your role setup under Home or Academic first to view your branch timetable.'}
         </p>
       </div>
     )

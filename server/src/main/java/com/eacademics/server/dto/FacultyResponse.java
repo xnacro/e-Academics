@@ -4,6 +4,7 @@ import com.eacademics.server.entity.Account;
 import com.eacademics.server.entity.Department;
 import com.eacademics.server.entity.Faculty;
 import com.eacademics.server.entity.admin.Admin;
+import com.eacademics.server.enums.FacultyVerificationStatus;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -22,6 +23,11 @@ public record FacultyResponse(
         UUID assignedByUserId,
         UUID assignedByAdminId,
         String assignedByName,
+        FacultyVerificationStatus verificationStatus,
+        UUID verifiedByAdminId,
+        String verifiedByName,
+        Instant verifiedAt,
+        String verificationRemarks,
         boolean active,
         Instant createdAt,
         Instant updatedAt) {
@@ -32,6 +38,7 @@ public record FacultyResponse(
         Department department = faculty.getDepartment();
         Account assignedBy = faculty.getAssignedBy();
         Admin assignedByAdmin = faculty.getAssignedByAdmin();
+        Admin verifiedByAdmin = faculty.getVerifiedByAdmin();
         String assignedByName = assignedByAdmin != null
                 ? assignedByAdmin.getDisplayName()
                 : (assignedBy == null ? null : assignedBy.getDisplayName());
@@ -50,6 +57,11 @@ public record FacultyResponse(
                 assignedBy == null ? null : assignedBy.getId(),
                 assignedByAdmin == null ? null : assignedByAdmin.getId(),
                 assignedByName,
+                faculty.getVerificationStatus(),
+                verifiedByAdmin == null ? null : verifiedByAdmin.getId(),
+                verifiedByAdmin == null ? null : verifiedByAdmin.getDisplayName(),
+                faculty.getVerifiedAt(),
+                faculty.getVerificationRemarks(),
                 faculty.isActive(),
                 faculty.getCreatedAt(),
                 faculty.getUpdatedAt());

@@ -3,6 +3,7 @@ package com.eacademics.server.config;
 import com.eacademics.server.entity.Account;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.admin.Admin;
+import com.eacademics.server.enums.FacultyVerificationStatus;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.repository.AccountRepository;
 import com.eacademics.server.repository.FacultyRepository;
@@ -237,7 +238,8 @@ public class SecurityConfig {
             List<GrantedAuthority> authorities = new ArrayList<>();
             authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
 
-            if (facultyRepository.existsByUserIdAndActiveTrue(userId)) {
+            if (facultyRepository.existsByUserIdAndActiveTrueAndVerificationStatus(
+                    userId, FacultyVerificationStatus.VERIFIED)) {
                 authorities.add(new SimpleGrantedAuthority("ROLE_FACULTY"));
             }
 
@@ -278,6 +280,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/admins/**").hasRole("SUPER_ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/account/**").hasRole("USER")
+                        .requestMatchers(HttpMethod.POST, "/api/faculty/request").hasRole("USER")
+                        .requestMatchers(HttpMethod.PUT, "/api/faculty/request").hasRole("USER")
+                        .requestMatchers(HttpMethod.DELETE, "/api/faculty/request").hasRole("USER")
                         .requestMatchers(HttpMethod.POST,
                                 "/api/departments/**",
                                 "/api/academic-years/**",

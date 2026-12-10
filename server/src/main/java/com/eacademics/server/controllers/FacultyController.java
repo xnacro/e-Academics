@@ -3,6 +3,7 @@ package com.eacademics.server.controllers;
 import com.eacademics.server.config.SecurityConfig;
 import com.eacademics.server.dto.CreateFacultyRequest;
 import com.eacademics.server.dto.FacultyResponse;
+import com.eacademics.server.dto.FacultySelfRequest;
 import com.eacademics.server.dto.FacultyStatusRequest;
 import com.eacademics.server.dto.UpdateFacultyRequest;
 import com.eacademics.server.services.FacultyService;
@@ -13,6 +14,7 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,6 +33,28 @@ public class FacultyController {
 
     public FacultyController(FacultyService facultyService) {
         this.facultyService = facultyService;
+    }
+
+    @PostMapping("/request")
+    public ResponseEntity<FacultyResponse> submitSelfRequest(
+            @Valid @RequestBody FacultySelfRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+        FacultyResponse created = facultyService.submitSelfRequest(userId, request);
+        return ResponseEntity.created(URI.create("/api/faculty/" + created.id())).body(created);
+    }
+
+    @PutMapping("/request")
+    public FacultyResponse updateSelfRequest(
+            @Valid @RequestBody FacultySelfRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return facultyService.updateSelfRequest(UUID.fromString(jwt.getSubject()), request);
+    }
+
+    @DeleteMapping("/request")
+    public ResponseEntity<Void> cancelSelfRequest(@AuthenticationPrincipal Jwt jwt) {
+        facultyService.cancelSelfRequest(UUID.fromString(jwt.getSubject()));
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping

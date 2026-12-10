@@ -20,6 +20,7 @@ import com.eacademics.server.entity.Semester;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.TimetableSlot;
 import com.eacademics.server.enums.AttendanceStatus;
+import com.eacademics.server.enums.FacultyVerificationStatus;
 import com.eacademics.server.enums.SessionType;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.enums.SubjectType;
@@ -302,7 +303,8 @@ class AttendanceWorkflowTests {
 
         when(studentRepository.findByIdWithDetails(42L)).thenReturn(Optional.of(student));
         when(accountRepository.findById(verifierUserId)).thenReturn(Optional.of(verifier));
-        when(facultyRepository.existsByUserIdAndActiveTrue(verifierUserId)).thenReturn(true);
+        when(facultyRepository.existsByUserIdAndActiveTrueAndVerificationStatus(
+                verifierUserId, FacultyVerificationStatus.VERIFIED)).thenReturn(true);
         when(studentRepository.saveAndFlush(student)).thenReturn(student);
 
         studentService.verifyOrReject(42L, new VerifyStudentRequest(verifierUserId, true, "Verified ID card", false));
@@ -389,6 +391,7 @@ class AttendanceWorkflowTests {
         lenient().when(faculty.getUser()).thenReturn(facultyUser);
         lenient().when(faculty.getDepartment()).thenReturn(dept);
         lenient().when(faculty.isActive()).thenReturn(true);
+        lenient().when(faculty.isVerifiedActive()).thenReturn(true);
 
         AcademicYear ay = mock(AcademicYear.class);
         lenient().when(ay.getId()).thenReturn(1L);
