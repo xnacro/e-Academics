@@ -707,20 +707,32 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
 
                     <div className="home-hero-showcase-body">
                       <div className="home-hero-copy">
-                        <div className="home-hero-overlap-row">
-                          <button
-                            type="button"
-                            className="home-hero-avatar-ring"
-                            onClick={() => openTab('profile')}
-                            title="Open dedicated profile page"
-                          >
-                            <AvatarPreview
-                              avatarUrl={profile?.avatarUrl}
-                              displayName={profile?.displayName || profile?.username}
-                              tone={profile?.avatarTone ?? 0}
-                              size="lg"
-                            />
-                          </button>
+                        <div className="home-hero-top-split">
+                          <div className="home-hero-greeting-col">
+                            <div className="home-hero-overlap-row">
+                              <button
+                                type="button"
+                                className="home-hero-avatar-ring"
+                                onClick={() => openTab('profile')}
+                                title="Open dedicated profile page"
+                              >
+                                <AvatarPreview
+                                  avatarUrl={profile?.avatarUrl}
+                                  displayName={profile?.displayName || profile?.username}
+                                  tone={profile?.avatarTone ?? 0}
+                                  size="lg"
+                                />
+                              </button>
+                            </div>
+
+                            <p className="home-greeting-kicker">{greeting}</p>
+                            <h1 className="home-greeting-title" title={firstName}>
+                              <span className="home-highlight-wrap">
+                                <span className="home-highlight">{firstName}</span>
+                              </span>
+                              <span className="wave-hand" aria-hidden="true">👋</span>
+                            </h1>
+                          </div>
 
                           <button
                             type="button"
@@ -742,13 +754,6 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                           </button>
                         </div>
 
-                        <p className="home-greeting-kicker">{greeting}</p>
-                        <h1 className="home-greeting-title">
-                          <span className="home-highlight-wrap">
-                            <span className="home-highlight">{firstName}</span>
-                          </span>{' '}
-                          <span className="wave-hand" aria-hidden="true">👋</span>
-                        </h1>
                         <p className="home-hero-subtitle">{subtitle}</p>
                         <div className="home-identity-strip">
                           <span className="id-chip">

@@ -2,12 +2,13 @@ import { Icon } from '../../../components/Icon'
 import { AvatarPreview } from '../components/AvatarPreview'
 import { GoogleButton } from '../components/GoogleButton'
 import { SignupProgress } from '../components/SignupProgress'
+import { WorkspaceLoader } from '../components/WorkspaceLoader'
 
 export function SessionPage({ session, onRetryProfile, onDismiss }) {
   const { status, intent, profile } = session
   const inSignup = intent === 'register'
   const content = <div className="screen flow" aria-live="polite">
-    {status === 'pending' && <p>Finishing your Google sign-in…</p>}
+    {status === 'pending' && <WorkspaceLoader label="Signing you in…" />}
     {status === 'profile-error' && <>
       <h2>Couldn’t load your account</h2>
       <p>Your Google sign-in succeeded, but we couldn’t reach your profile.</p>

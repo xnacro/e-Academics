@@ -4,6 +4,7 @@ import { AdminLoginScreen } from '../admin/components/AdminLoginScreen'
 import { AdminPage } from '../admin/pages/AdminPage'
 import { HomePage } from '../home/HomePage'
 import { useGoogleSession } from './hooks/useGoogleSession'
+import { WorkspaceLoader } from './components/WorkspaceLoader'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { SessionPage } from './pages/SessionPage'
@@ -199,9 +200,9 @@ function CampusRoutes() {
 
   if (restored.status === 'loading') {
     return <AuthLayout mode="login">
-      <div className="screen flow" role="status">
-        <p>{restored.attempt > 0 ? 'Waking up campus server…' : 'Loading your workspace…'}</p>
-      </div>
+      <WorkspaceLoader
+        label={restored.attempt > 0 ? 'Waking up campus server…' : 'Loading your campus…'}
+      />
     </AuthLayout>
   }
 
