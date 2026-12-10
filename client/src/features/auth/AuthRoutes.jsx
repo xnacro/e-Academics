@@ -199,9 +199,15 @@ function CampusRoutes() {
   }
 
   if (restored.status === 'loading') {
+    const waking = (restored.attempt || 0) > 0
     return <AuthLayout mode="login">
       <WorkspaceLoader
-        label={restored.attempt > 0 ? 'Waking up campus server…' : 'Loading your campus…'}
+        title={waking ? 'Waking up campus server…' : 'Loading your workspace…'}
+        detail={
+          waking
+            ? 'Campus backend took a moment to respond — retrying automatically.'
+            : 'Verifying your saved session and loading your campus profile.'
+        }
       />
     </AuthLayout>
   }

@@ -1,11 +1,17 @@
-export function WorkspaceLoader({ label = 'Loading your campus…' }) {
+export function WorkspaceLoader({
+  title = 'Loading your workspace…',
+  detail = 'Verifying your saved session and campus profile.',
+}) {
   return (
     <div className="screen campus-loader" role="status" aria-live="polite">
-      <svg className="google-spinner" viewBox="0 0 44 44" aria-hidden="true">
-        <circle className="google-spinner-track" cx="22" cy="22" r="18" />
-        <circle className="google-spinner-arc" cx="22" cy="22" r="18" />
-      </svg>
-      <p className="campus-loader-label">{label}</p>
+      <div className="campus-dots" aria-hidden="true">
+        <span className="c-dot c-navy" />
+        <span className="c-dot c-blue" />
+        <span className="c-dot c-gold" />
+        <span className="c-dot c-mint" />
+      </div>
+      <strong className="campus-loader-title">{title}</strong>
+      <p className="campus-loader-reason">{detail}</p>
     </div>
   )
 }

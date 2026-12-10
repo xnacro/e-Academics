@@ -179,58 +179,88 @@
 
 .action:disabled { opacity: .65; cursor: wait; }
 
-/* Minimal Google-Style Workspace Loader */
+/* e-Academics Themed 4-Dot Morphing Loader */
 .campus-loader {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  padding: 26px 12px 22px;
+  gap: 8px;
+  padding: 28px 12px 24px;
   text-align: center;
 }
 
-.google-spinner {
-  width: 36px;
-  height: 36px;
-  animation: google-rotate 1.4s linear infinite;
+.campus-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 30px;
+  margin-bottom: 8px;
 }
 
-.google-spinner-track {
-  fill: none;
-  stroke: #e8eff8;
-  stroke-width: 3.2;
+.c-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+  animation: campus-dot-bounce 1.2s cubic-bezier(.4, 0, .2, 1) infinite;
 }
 
-.google-spinner-arc {
-  fill: none;
-  stroke: var(--blue);
-  stroke-width: 3.2;
-  stroke-linecap: round;
-  stroke-dasharray: 28 86;
-  animation: google-dash 1.4s ease-in-out infinite;
+.c-dot.c-navy {
+  background: #131823;
+  box-shadow: 0 4px 10px rgba(19, 24, 35, 0.22);
+  animation-delay: 0ms;
 }
 
-.campus-loader-label {
+.c-dot.c-blue {
+  background: #075ac8;
+  box-shadow: 0 4px 10px rgba(7, 90, 200, 0.26);
+  animation-delay: 130ms;
+}
+
+.c-dot.c-gold {
+  background: #ffd43b;
+  box-shadow: 0 4px 10px rgba(255, 212, 59, 0.38);
+  animation-delay: 260ms;
+}
+
+.c-dot.c-mint {
+  background: #36c978;
+  box-shadow: 0 4px 10px rgba(54, 201, 120, 0.26);
+  animation-delay: 390ms;
+}
+
+.campus-loader-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #131823;
+}
+
+.campus-loader-reason {
   margin: 0 !important;
-  font-size: 14px;
-  font-weight: 500;
+  max-width: 34ch;
+  font-size: 13px;
+  line-height: 1.45;
   color: #53627a;
 }
 
-@keyframes google-rotate {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes google-dash {
-  0% { stroke-dasharray: 14 100; stroke-dashoffset: 0; }
-  50% { stroke-dasharray: 72 42; stroke-dashoffset: -24; }
-  100% { stroke-dasharray: 14 100; stroke-dashoffset: -113; }
+@keyframes campus-dot-bounce {
+  0%, 65%, 100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+    border-radius: 50%;
+    opacity: 0.88;
+  }
+  32% {
+    transform: translateY(-11px) scale(1.14) rotate(-8deg);
+    border-radius: 4px;
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .google-spinner,
-  .google-spinner-arc {
+  .c-dot {
     animation: none !important;
   }
 }

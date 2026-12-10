@@ -8,7 +8,16 @@ export function SessionPage({ session, onRetryProfile, onDismiss }) {
   const { status, intent, profile } = session
   const inSignup = intent === 'register'
   const content = <div className="screen flow" aria-live="polite">
-    {status === 'pending' && <WorkspaceLoader label="Signing you in…" />}
+    {status === 'pending' && (
+      <WorkspaceLoader
+        title="Finishing your Google sign-in…"
+        detail={
+          inSignup
+            ? 'Checking your Google account to continue registration.'
+            : 'Verifying your Google account and loading your workspace.'
+        }
+      />
+    )}
     {status === 'profile-error' && <>
       <h2>Couldn’t load your account</h2>
       <p>Your Google sign-in succeeded, but we couldn’t reach your profile.</p>
