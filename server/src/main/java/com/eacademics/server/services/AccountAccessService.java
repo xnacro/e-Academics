@@ -1,9 +1,15 @@
 package com.eacademics.server.services;
 
+import com.eacademics.server.dto.FacultyResponse;
+import com.eacademics.server.dto.StudentResponse;
 import com.eacademics.server.entity.Account;
+import com.eacademics.server.entity.Faculty;
 import com.eacademics.server.entity.Profile;
+import com.eacademics.server.entity.Student;
 import com.eacademics.server.repository.AccountRepository;
+import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.ProfileRepository;
+import com.eacademics.server.repository.StudentRepository;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
@@ -30,6 +36,7 @@ public class AccountAccessService {
             String headline) {}
 
     public record ProfileView(
+            UUID userId,
             String email,
             boolean emailVerified,
             String displayName,
@@ -40,6 +47,11 @@ public class AccountAccessService {
             String branch,
             String headline,
             boolean onboardingComplete) {}
+
+    public record CampusContext(
+            ProfileView profile,
+            FacultyResponse faculty,
+            StudentResponse student) {}
 
     public record AuthResult(String accessToken, ProfileView profile) {}
 
@@ -68,6 +80,8 @@ public class AccountAccessService {
     private final JdbcTemplate jdbc;
     private final AccountRepository accounts;
     private final ProfileRepository profiles;
+    private final FacultyRepository facultyRepository;
+    private final StudentRepository studentRepository;
     private final AuthService auth;
     private final JwtTokenService tokens;
     private final Pbkdf2PasswordEncoder encoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
@@ -77,11 +91,15 @@ public class AccountAccessService {
             JdbcTemplate jdbc,
             AccountRepository accounts,
             ProfileRepository profiles,
+            FacultyRepository facultyRepository,
+            StudentRepository studentRepository,
             AuthService auth,
             JwtTokenService tokens) {
         this.jdbc = jdbc;
         this.accounts = accounts;
         this.profiles = profiles;
+        this.facultyRepository = facultyRepository;
+        this.studentRepository = studentRepository;
         this.auth = auth;
         this.tokens = tokens;
     }
@@ -135,12 +153,19 @@ public class AccountAccessService {
         String handle = normalizeUsername(details.username());
         String phone = normalizePhone(details.phoneNumber());
 
+        jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))",
+                statement -> statement.setString(1, "email:" + login), result -> { });
+
         Boolean emailExists = jdbc.queryForObject(
                 "select exists(select 1 from users.password_credentials where login_email=?)",
                 Boolean.class, login);
         if (Boolean.TRUE.equals(emailExists)) {
             throw new AccountRequestException(HttpStatus.CONFLICT, "EMAIL_IN_USE",
                     "An account with this email already exists.");
+        }
+        if (accounts.findFirstByPrimaryEmailIgnoreCaseOrderByCreatedAtAsc(login).isPresent()) {
+            throw new AccountRequestException(HttpStatus.CONFLICT, "EMAIL_IN_USE",
+                    "An account with this email already exists. Sign in with Google instead.");
         }
         if (accounts.existsByUsernameIgnoreCase(handle)) {
             throw new AccountRequestException(HttpStatus.CONFLICT, "USERNAME_IN_USE",
@@ -192,6 +217,20 @@ public class AccountAccessService {
         return buildView(account, profile);
     }
 
+    @Transactional(readOnly = true)
+    public CampusContext campusContext(UUID id) {
+        ProfileView profileView = details(id);
+        FacultyResponse faculty = facultyRepository.findByUserIdWithDetails(id)
+                .filter(Faculty::isActive)
+                .map(FacultyResponse::from)
+                .orElse(null);
+        StudentResponse student = studentRepository.findByUserIdWithDetails(id)
+                .filter(Student::isActive)
+                .map(StudentResponse::from)
+                .orElse(null);
+        return new CampusContext(profileView, faculty, student);
+    }
+
     @Transactional
     public ProfileView update(UUID id, Details details) {
         Account account = active(id);
@@ -233,6 +272,7 @@ public class AccountAccessService {
                 && account.getUsername() != null && !account.getUsername().isBlank()
                 && phone != null && !phone.isBlank();
         return new ProfileView(
+                account.getId(),
                 account.getPrimaryEmail(),
                 account.isEmailVerified(),
                 account.getDisplayName(),

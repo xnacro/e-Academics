@@ -1,5 +1,6 @@
 package com.eacademics.server.controllers;
 
+import com.eacademics.server.config.SecurityConfig;
 import com.eacademics.server.dto.AttendanceReconciliationResponse;
 import com.eacademics.server.dto.AttendanceRecordResponse;
 import com.eacademics.server.dto.AttendanceSessionResponse;
@@ -96,7 +97,9 @@ public class AttendanceSessionController {
     @PostMapping("/{id}/mark")
     public ResponseEntity<AttendanceRecordResponse> markAttendance(
             @PathVariable Long id,
-            @Valid @RequestBody MarkAttendanceRequest request) {
+            @Valid @RequestBody MarkAttendanceRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        SecurityConfig.requireSelfOrElevated(jwt, request.studentUserId());
         AttendanceRecordResponse record = attendanceSessionService.markAttendance(id, request);
         return ResponseEntity
                 .created(URI.create("/api/attendance-sessions/" + id + "/records"))
@@ -130,17 +133,26 @@ public class AttendanceSessionController {
     }
 
     @GetMapping("/for-student/{userId}")
-    public List<AttendanceSessionResponse> openForStudent(@PathVariable UUID userId) {
+    public List<AttendanceSessionResponse> openForStudent(
+            @PathVariable UUID userId,
+            @AuthenticationPrincipal Jwt jwt) {
+        SecurityConfig.requireSelfOrElevated(jwt, userId);
         return attendanceSessionService.getOpenSessionsForStudent(userId);
     }
 
     @GetMapping("/student-history/{userId}")
-    public List<AttendanceRecordResponse> studentHistory(@PathVariable UUID userId) {
+    public List<AttendanceRecordResponse> studentHistory(
+            @PathVariable UUID userId,
+            @AuthenticationPrincipal Jwt jwt) {
+        SecurityConfig.requireSelfOrElevated(jwt, userId);
         return attendanceSessionService.getStudentHistory(userId);
     }
 
     @GetMapping("/student-summary/{userId}")
-    public List<StudentSubjectAttendanceSummaryResponse> studentSummary(@PathVariable UUID userId) {
+    public List<StudentSubjectAttendanceSummaryResponse> studentSummary(
+            @PathVariable UUID userId,
+            @AuthenticationPrincipal Jwt jwt) {
+        SecurityConfig.requireSelfOrElevated(jwt, userId);
         return attendanceSessionService.getStudentSubjectSummaries(userId);
     }
 

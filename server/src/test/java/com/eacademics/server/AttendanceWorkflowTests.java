@@ -344,9 +344,33 @@ class AttendanceWorkflowTests {
         String csv = attendanceSessionService.exportAttendanceCsv(10L, null, null, null);
 
         assertTrue(csv.startsWith("\uFEFFSession ID,"));
+        assertTrue(csv.contains(",Roll Number,Registration Number,"));
+        assertTrue(csv.contains(",25CS01,25151109001,"));
         assertTrue(csv.contains(",Extra,"));
         assertTrue(csv.contains(",'=1+1,"));
         assertTrue(csv.contains(",PRESENT,"));
+    }
+
+    @Test
+    void studentNormalizesAndLocksRegistrationNumberWhenVerified() {
+        Account user = mock(Account.class);
+        Department dept = mock(Department.class);
+        Semester sem = mock(Semester.class);
+
+        Student student = new Student(user, dept, sem, " 25cs01 ", " 25151109001 ", "2025-2029");
+        assertEquals("25CS01", student.getRollNumber());
+        assertEquals("25151109001", student.getRegistrationNumber());
+
+        student.updatePendingDetails(dept, sem, "25CS02", "   ", "2025-2029");
+        assertEquals("25CS02", student.getRollNumber());
+        assertNull(student.getRegistrationNumber());
+
+        student.updatePendingDetails(dept, sem, "25CS02", "reg-2025-02", "2025-2029");
+        assertEquals("REG-2025-02", student.getRegistrationNumber());
+
+        student.verify(mock(Account.class), Instant.now());
+        assertThrows(IllegalArgumentException.class,
+                () -> student.updatePendingDetails(dept, sem, "25CS03", "REG-999", "2025-2029"));
     }
 
     private FacultyClass buildSampleFacultyClass(Long classId, Long deptId, boolean openToDepartments) {
@@ -414,6 +438,7 @@ class AttendanceWorkflowTests {
         lenient().when(student.getDepartment()).thenReturn(dept);
         lenient().when(student.getSemester()).thenReturn(sem);
         lenient().when(student.getRollNumber()).thenReturn("25CS01");
+        lenient().when(student.getRegistrationNumber()).thenReturn("25151109001");
         lenient().when(student.getBatchLabel()).thenReturn(batchLabel);
         lenient().when(student.getVerificationStatus()).thenReturn(verificationStatus);
         lenient().when(student.isActive()).thenReturn(true);

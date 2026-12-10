@@ -4,7 +4,7 @@ import { AvatarPreview } from '../auth/components/AvatarPreview'
 import { BRANCH_OPTIONS, COLLEGE_OPTIONS } from '../auth/data/campusOptions'
 import { saveProfile } from '../auth/services/accountApi'
 
-export function ProfileTab({ token, profile, onProfileUpdated, onSignOut }) {
+export function ProfileTab({ token, profile, student, faculty, onProfileUpdated, onSignOut }) {
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -207,6 +207,35 @@ export function ProfileTab({ token, profile, onProfileUpdated, onSignOut }) {
             <dt><Icon name="user"/>Headline</dt>
             <dd>{profile.headline || 'Not added'}</dd>
           </div>
+          {student && (
+            <>
+              <div>
+                <dt><Icon name="clipboard"/>Roll / Reg No</dt>
+                <dd className="campus-mono">
+                  {student.rollNumber}
+                  {student.registrationNumber ? ` · Reg ${student.registrationNumber}` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt><Icon name="cap"/>Enrollment</dt>
+                <dd>
+                  <span>{student.departmentCode} · {student.semesterName} · {student.batchLabel}</span>
+                  <em className={`mini-pill ${student.verificationStatus === 'VERIFIED' ? 'ok' : ''}`}>
+                    {student.verificationStatus}
+                  </em>
+                </dd>
+              </div>
+            </>
+          )}
+          {faculty && (
+            <div>
+              <dt><Icon name="cap"/>Faculty Role</dt>
+              <dd>
+                <span>{faculty.departmentCode} · {faculty.designation || 'Faculty'}</span>
+                <em className="mini-pill ok">{faculty.employeeCode || 'FACULTY'}</em>
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
     )}

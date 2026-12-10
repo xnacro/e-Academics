@@ -1,0 +1,1182 @@
+import { useEffect, useState } from 'react'
+import { Icon } from '../../../components/Icon'
+import {
+  cancelAttendanceSession,
+  captureBrowserLocation,
+  closeAttendanceSession,
+  createFacultyClass,
+  createTimetableSlot,
+  downloadFacultyCsv,
+  getSessionReconciliation,
+  getSessionRecords,
+  getStudentVerificationLogs,
+  overrideAttendanceRecord,
+  recordSessionHeadcount,
+  regenerateSessionOtp,
+  startAttendanceSession,
+  toggleTimetableSlotStatus,
+  verifyOrRejectStudent,
+} from '../services/campusApi'
+
+const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY']
+
+function defaultWindowTimes() {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const start = `${pad(now.getHours())}:00`
+  const endHour = (now.getHours() + 1) % 24
+  const end = endHour === 0 ? '23:59' : `${pad(endHour)}:00`
+  return { start, end }
+}
+
+function formatTimeRange(start, end) {
+  const short = (value) => (value ? String(value).slice(0, 5) : '--:--')
+  return `${short(start)} - ${short(end)}`
+}
+
+function FacultyCreateSubjectForm({
+  token,
+  faculty,
+  departments,
+  semesters,
+  onCreated,
+  onCancel,
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [form, setForm] = useState(() => ({
+    subjectName: '',
+    subjectCode: '',
+    subjectType: 'THEORY',
+    semesterId: semesters[0]?.id ? String(semesters[0].id) : '',
+    batchLabel: '2025-2029',
+    departmentIds: faculty?.departmentId ? [faculty.departmentId] : [],
+    joinCode: '',
+    openToDepartments: true,
+  }))
+
+  function toggleDept(deptId) {
+    setForm((prev) => {
+      const exists = prev.departmentIds.includes(deptId)
+      return {
+        ...prev,
+        departmentIds: exists
+          ? prev.departmentIds.filter((id) => id !== deptId)
+          : [...prev.departmentIds, deptId],
+      }
+    })
+  }
+
+  async function submitSubject(event) {
+    event.preventDefault()
+    if (busy) return
+    if (form.departmentIds.length === 0) {
+      setError('Select at least one target department.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const created = await createFacultyClass(token, {
+        facultyId: faculty.id,
+        semesterId: Number(form.semesterId),
+        departmentIds: form.departmentIds,
+        batchLabel: form.batchLabel.trim() || null,
+        subjectName: form.subjectName.trim(),
+        subjectCode: form.subjectCode.trim() || null,
+        subjectType: form.subjectType,
+        joinCode: form.joinCode.trim() || null,
+        openToDepartments: form.openToDepartments,
+      })
+      await onCreated(created)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="bento-card campus-form" onSubmit={submitSubject}>
+      <div className="home-section-head">
+        <h3>Create Subject / Class</h3>
+        {onCancel && (
+          <button type="button" className="pill-btn secondary" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+
+      <div className="campus-grid-2">
+        <label className="form-label">
+          <span>Subject Name <em className="req">Required</em></span>
+          <input
+            className="solo-input"
+            type="text"
+            required
+            maxLength={150}
+            placeholder="e.g. Machine Learning"
+            value={form.subjectName}
+            onChange={(e) => setForm((f) => ({ ...f, subjectName: e.target.value }))}
+          />
+        </label>
+
+        <label className="form-label">
+          <span>Subject Code <em className="opt">Optional</em></span>
+          <input
+            className="solo-input campus-mono"
+            type="text"
+            maxLength={30}
+            placeholder="e.g. CS-501"
+            value={form.subjectCode}
+            onChange={(e) => setForm((f) => ({ ...f, subjectCode: e.target.value.toUpperCase() }))}
+          />
+        </label>
+
+        <label className="form-label">
+          <span>Semester <em className="req">Required</em></span>
+          <select
+            className="select-box"
+            required
+            value={form.semesterId}
+            onChange={(e) => setForm((f) => ({ ...f, semesterId: e.target.value }))}
+          >
+            {semesters.map((s) => (
+              <option key={s.id} value={s.id}>{s.academicYearLabel} · {s.name}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="form-label">
+          <span>Batch <em className="opt">Optional</em></span>
+          <input
+            className="solo-input campus-mono"
+            type="text"
+            maxLength={20}
+            placeholder="2025-2029"
+            value={form.batchLabel}
+            onChange={(e) => setForm((f) => ({ ...f, batchLabel: e.target.value }))}
+          />
+        </label>
+
+        <label className="form-label">
+          <span>Type</span>
+          <select
+            className="select-box"
+            value={form.subjectType}
+            onChange={(e) => setForm((f) => ({ ...f, subjectType: e.target.value }))}
+          >
+            <option value="THEORY">Theory</option>
+            <option value="LAB">Lab</option>
+          </select>
+        </label>
+
+        <label className="form-label">
+          <span>Join Code <em className="opt">Auto if blank</em></span>
+          <input
+            className="solo-input campus-mono"
+            type="text"
+            maxLength={20}
+            placeholder="e.g. ML-2026"
+            value={form.joinCode}
+            onChange={(e) => setForm((f) => ({ ...f, joinCode: e.target.value.toUpperCase() }))}
+          />
+        </label>
+      </div>
+
+      <div className="form-label" style={{ marginTop: 10 }}>
+        <span>Target Departments</span>
+        <div className="campus-chip-row">
+          {departments.map((d) => {
+            const checked = form.departmentIds.includes(d.id)
+            return (
+              <button
+                key={d.id}
+                type="button"
+                className={`campus-filter-chip ${checked ? 'active' : ''}`}
+                onClick={() => toggleDept(d.id)}
+              >
+                {d.code}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <label className="campus-check-row">
+        <input
+          type="checkbox"
+          checked={form.openToDepartments}
+          onChange={(e) => setForm((f) => ({ ...f, openToDepartments: e.target.checked }))}
+        />
+        <span>Visible automatically to all students in selected department(s) &amp; batch</span>
+      </label>
+
+      {error && <p className="campus-notice error" role="alert">{error}</p>}
+
+      <div className="profile-actions-row">
+        <button type="submit" className="pill-btn primary" disabled={busy}>
+          {busy ? 'Creating…' : 'Create Subject'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+export function FacultyLivePanel({
+  token,
+  userId,
+  faculty,
+  classes,
+  sessions,
+  departments,
+  semesters,
+  onReload,
+}) {
+  const times = defaultWindowTimes()
+  const [showNewSubject, setShowNewSubject] = useState(false)
+  const [otpBySession, setOtpBySession] = useState({})
+  const [selectedOpenId, setSelectedOpenId] = useState(null)
+  const [records, setRecords] = useState([])
+  const [reconciliation, setReconciliation] = useState(null)
+  const [headcountInput, setHeadcountInput] = useState('')
+  const [markAbsentOnClose, setMarkAbsentOnClose] = useState(true)
+  const [busyKey, setBusyKey] = useState('')
+  const [feedback, setFeedback] = useState(null)
+
+  const [sessionForm, setSessionForm] = useState(() => ({
+    facultyClassId: classes[0]?.id ? String(classes[0].id) : '',
+    sessionType: 'REGULAR',
+    addToRoutine: true,
+    scheduledStart: times.start,
+    scheduledEnd: times.end,
+    roomLabel: '',
+    topicCovered: '',
+    otpValidityMinutes: '5',
+    useCurrentGps: false,
+  }))
+
+  const openSessions = (sessions || []).filter((s) => s.status === 'OPEN')
+  const activeSession = openSessions.find((s) => s.id === selectedOpenId) || openSessions[0] || null
+  const effectiveClassId = sessionForm.facultyClassId || (classes[0]?.id ? String(classes[0].id) : '')
+
+  useEffect(() => {
+    if (!activeSession) return
+    let mounted = true
+    Promise.all([
+      getSessionRecords(token, activeSession.id),
+      getSessionReconciliation(token, activeSession.id),
+    ])
+      .then(([recs, recSummary]) => {
+        if (!mounted) return
+        setRecords(recs)
+        setReconciliation(recSummary)
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [token, activeSession])
+
+  async function refreshActiveSession(sessionId) {
+    const [recs, recSummary] = await Promise.all([
+      getSessionRecords(token, sessionId),
+      getSessionReconciliation(token, sessionId),
+    ])
+    setRecords(recs)
+    setReconciliation(recSummary)
+  }
+
+  async function handleStartSession(event) {
+    event.preventDefault()
+    if (busyKey || !effectiveClassId) return
+    setBusyKey('start')
+    setFeedback(null)
+    try {
+      let geofence = {}
+      if (sessionForm.useCurrentGps) {
+        const gps = await captureBrowserLocation()
+        geofence = { geofenceLat: gps.latitude, geofenceLng: gps.longitude }
+      }
+      const created = await startAttendanceSession(token, {
+        facultyClassId: Number(effectiveClassId),
+        scheduledStart: sessionForm.scheduledStart,
+        scheduledEnd: sessionForm.scheduledEnd,
+        sessionType: sessionForm.sessionType,
+        addToRoutine: sessionForm.sessionType === 'REGULAR' && sessionForm.addToRoutine,
+        roomLabel: sessionForm.roomLabel.trim() || null,
+        topicCovered: sessionForm.topicCovered.trim() || null,
+        otpValidityMinutes: Number(sessionForm.otpValidityMinutes),
+        ...geofence,
+      })
+      if (created.generatedOtp) {
+        setOtpBySession((prev) => ({ ...prev, [created.id]: created.generatedOtp }))
+      }
+      setSelectedOpenId(created.id)
+      setFeedback({ type: 'success', message: `Started ${created.subjectName} (${created.classModeLabel}). Share OTP ${created.generatedOtp} with your class.` })
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function handleRegenerateOtp(sessionId) {
+    setBusyKey('otp')
+    setFeedback(null)
+    try {
+      const updated = await regenerateSessionOtp(token, sessionId, Number(sessionForm.otpValidityMinutes) || 5)
+      if (updated.generatedOtp) {
+        setOtpBySession((prev) => ({ ...prev, [sessionId]: updated.generatedOtp }))
+      }
+      setFeedback({ type: 'success', message: `New OTP generated: ${updated.generatedOtp}` })
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function handleSaveHeadcount(sessionId) {
+    if (headcountInput === '') return
+    setBusyKey('headcount')
+    setFeedback(null)
+    try {
+      await recordSessionHeadcount(token, sessionId, userId, Number(headcountInput))
+      await refreshActiveSession(sessionId)
+      await onReload()
+      setFeedback({ type: 'success', message: `Headcount saved (${headcountInput}).` })
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function handleCloseSession(sessionId) {
+    setBusyKey('close')
+    setFeedback(null)
+    try {
+      const res = await closeAttendanceSession(token, sessionId, {
+        physicalHeadcount: headcountInput === '' ? null : Number(headcountInput),
+        markEnrolledAbsent: markAbsentOnClose,
+        closedByUserId: userId,
+      })
+      setFeedback({
+        type: 'success',
+        message: `Session closed. Present: ${res.presentCount}, Pending Verification: ${res.pendingVerificationCount}, Absent: ${res.absentCount}.`,
+      })
+      setHeadcountInput('')
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function handleCancelSession(sessionId) {
+    setBusyKey('cancel')
+    setFeedback(null)
+    try {
+      await cancelAttendanceSession(token, sessionId)
+      setFeedback({ type: 'success', message: 'Attendance session cancelled.' })
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function handleVerifyFromLive(studentId) {
+    setBusyKey(`verify-${studentId}`)
+    setFeedback(null)
+    try {
+      await verifyOrRejectStudent(token, studentId, {
+        verifierUserId: userId,
+        approved: true,
+        remarks: `Verified during live session by ${faculty.displayName}`,
+      })
+      if (activeSession) await refreshActiveSession(activeSession.id)
+      await onReload()
+      setFeedback({ type: 'success', message: 'Student permanently verified and pending attendance promoted to PRESENT.' })
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function handleQuickOverride(sessionId, studentId, status) {
+    setBusyKey(`ov-${studentId}-${status}`)
+    setFeedback(null)
+    try {
+      await overrideAttendanceRecord(token, sessionId, {
+        actorUserId: userId,
+        studentId,
+        status,
+        reason: `Faculty live roster ${status.toLowerCase()} update`,
+      })
+      await refreshActiveSession(sessionId)
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  return (
+    <div className="campus-stack">
+      {feedback && (
+        <p className={`campus-notice ${feedback.type === 'error' ? 'error' : 'success'}`} role="alert">
+          {feedback.message}
+        </p>
+      )}
+
+      {activeSession && (
+        <div className="bento-card campus-live-card">
+          <div className="home-section-head">
+            <div>
+              <span className="bento-eyebrow">
+                LIVE FACULTY SESSION · {activeSession.classModeLabel.toUpperCase()}
+              </span>
+              <h3>{activeSession.subjectName}</h3>
+              <p className="campus-subtext">
+                {formatTimeRange(activeSession.scheduledStart, activeSession.scheduledEnd)} ·{' '}
+                {activeSession.roomLabel || 'Room TBA'} · {activeSession.topicCovered || 'Attendance Open'}
+              </p>
+            </div>
+            <div className="campus-otp-display">
+              <span>LIVE OTP</span>
+              <strong>{otpBySession[activeSession.id] || activeSession.generatedOtp || '••••••'}</strong>
+              <small>
+                {activeSession.otpExpiresAt
+                  ? `Expires ${new Date(activeSession.otpExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                  : ''}
+              </small>
+            </div>
+          </div>
+
+          {openSessions.length > 1 && (
+            <div className="campus-chip-row" style={{ marginBottom: 10 }}>
+              {openSessions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`campus-filter-chip ${s.id === activeSession.id ? 'active' : ''}`}
+                  onClick={() => setSelectedOpenId(s.id)}
+                >
+                  {s.subjectName} ({s.sessionDate})
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="campus-actions-strip">
+            <button
+              type="button"
+              className="pill-btn secondary"
+              disabled={busyKey === 'otp'}
+              onClick={() => handleRegenerateOtp(activeSession.id)}
+            >
+              {busyKey === 'otp' ? 'Refreshing OTP…' : 'Generate Fresh OTP'}
+            </button>
+
+            <div className="campus-inline-group">
+              <input
+                className="solo-input campus-mono"
+                type="number"
+                min={0}
+                style={{ width: 130 }}
+                placeholder="Headcount"
+                value={headcountInput}
+                onChange={(e) => setHeadcountInput(e.target.value)}
+              />
+              <button
+                type="button"
+                className="pill-btn secondary"
+                disabled={busyKey === 'headcount' || headcountInput === ''}
+                onClick={() => handleSaveHeadcount(activeSession.id)}
+              >
+                Save Headcount
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="pill-btn primary"
+              disabled={busyKey === 'close'}
+              onClick={() => handleCloseSession(activeSession.id)}
+            >
+              {busyKey === 'close' ? 'Closing…' : 'Close & Reconcile'}
+            </button>
+
+            <button
+              type="button"
+              className="pill-btn danger-soft"
+              disabled={busyKey === 'cancel'}
+              onClick={() => handleCancelSession(activeSession.id)}
+            >
+              Cancel
+            </button>
+          </div>
+
+          <label className="campus-check-row" style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={markAbsentOnClose}
+              onChange={(e) => setMarkAbsentOnClose(e.target.checked)}
+            />
+            <span>Mark enrolled students who did not submit as ABSENT when closing</span>
+          </label>
+
+          {reconciliation && (
+            <div className="campus-stats-strip">
+              <span>Present: <strong>{reconciliation.presentCount}</strong></span>
+              <span>Pending Verification: <strong>{reconciliation.pendingVerificationCount}</strong></span>
+              <span>Override: <strong>{reconciliation.manualOverrideCount}</strong></span>
+              <span>
+                Headcount: <strong>{reconciliation.physicalHeadcount ?? '—'}</strong>
+                {reconciliation.headcountVariance !== null ? ` (Variance ${reconciliation.headcountVariance})` : ''}
+              </span>
+            </div>
+          )}
+
+          <div className="campus-history-list" style={{ marginTop: 12 }}>
+            {records.length === 0 ? (
+              <p className="campus-subtext">Waiting for students to submit OTP + GPS…</p>
+            ) : (
+              records.map((rec) => (
+                <div key={rec.id} className="campus-history-row">
+                  <div>
+                    <strong>{rec.studentDisplayName}</strong>{' '}
+                    <span className="campus-mono campus-subtext">
+                      ({rec.rollNumber}{rec.registrationNumber ? ` · Reg ${rec.registrationNumber}` : ''})
+                    </span>
+                    <div className="campus-subtext">
+                      {rec.departmentCode} · {rec.batchLabel} ·{' '}
+                      {rec.distanceFromCampusMeters != null ? `${Math.round(rec.distanceFromCampusMeters)}m` : 'Manual'} ·{' '}
+                      Student: {rec.studentVerificationStatus}
+                    </div>
+                  </div>
+
+                  <div className="campus-inline-group">
+                    <span
+                      className={`campus-pill ${
+                        rec.status === 'PRESENT' || rec.status === 'MANUAL_OVERRIDE'
+                          ? 'ok'
+                          : rec.status === 'PENDING_VERIFICATION'
+                            ? 'warn'
+                            : 'danger'
+                      }`}
+                    >
+                      {rec.status}
+                    </span>
+
+                    {rec.studentVerificationStatus !== 'VERIFIED' && (
+                      <button
+                        type="button"
+                        className="pill-btn primary"
+                        disabled={busyKey === `verify-${rec.studentId}`}
+                        onClick={() => handleVerifyFromLive(rec.studentId)}
+                      >
+                        Verify Student
+                      </button>
+                    )}
+
+                    {rec.status !== 'PRESENT' && (
+                      <button
+                        type="button"
+                        className="pill-btn secondary"
+                        disabled={busyKey === `ov-${rec.studentId}-PRESENT`}
+                        onClick={() => handleQuickOverride(activeSession.id, rec.studentId, 'PRESENT')}
+                      >
+                        Mark Present
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {showNewSubject ? (
+        <FacultyCreateSubjectForm
+          token={token}
+          faculty={faculty}
+          departments={departments}
+          semesters={semesters}
+          onCancel={() => setShowNewSubject(false)}
+          onCreated={async (created) => {
+            setSessionForm((f) => ({ ...f, facultyClassId: String(created.id) }))
+            setShowNewSubject(false)
+            await onReload()
+          }}
+        />
+      ) : (
+        <form className="bento-card campus-form" onSubmit={handleStartSession}>
+          <div className="home-section-head">
+            <div>
+              <span className="bento-eyebrow">FACULTY ATTENDANCE LAUNCHER</span>
+              <h3>Take Class Attendance</h3>
+            </div>
+            <button type="button" className="pill-btn secondary" onClick={() => setShowNewSubject(true)}>
+              + New Subject
+            </button>
+          </div>
+
+          {classes.length === 0 ? (
+            <p className="campus-notice warn">
+              Create your first subject above to start taking live OTP + GPS attendance.
+            </p>
+          ) : (
+            <>
+              <div className="campus-grid-2">
+                <label className="form-label">
+                  <span>Subject <em className="req">Required</em></span>
+                  <select
+                    className="select-box"
+                    required
+                    value={effectiveClassId}
+                    onChange={(e) => setSessionForm((f) => ({ ...f, facultyClassId: e.target.value }))}
+                  >
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.subjectName} ({c.batchLabel || c.semesterName})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="form-label">
+                  <span>Class Mode <em className="req">Required</em></span>
+                  <select
+                    className="select-box"
+                    value={sessionForm.sessionType}
+                    onChange={(e) => setSessionForm((f) => ({ ...f, sessionType: e.target.value }))}
+                  >
+                    <option value="REGULAR">Regular Class (Normal)</option>
+                    <option value="EXTRA">Extra Class</option>
+                  </select>
+                </label>
+
+                <label className="form-label">
+                  <span>Start Time</span>
+                  <input
+                    className="solo-input campus-mono"
+                    type="time"
+                    required
+                    value={sessionForm.scheduledStart}
+                    onChange={(e) => setSessionForm((f) => ({ ...f, scheduledStart: e.target.value }))}
+                  />
+                </label>
+
+                <label className="form-label">
+                  <span>End Time</span>
+                  <input
+                    className="solo-input campus-mono"
+                    type="time"
+                    required
+                    value={sessionForm.scheduledEnd}
+                    onChange={(e) => setSessionForm((f) => ({ ...f, scheduledEnd: e.target.value }))}
+                  />
+                </label>
+
+                <label className="form-label">
+                  <span>Room <em className="opt">Optional</em></span>
+                  <input
+                    className="solo-input"
+                    type="text"
+                    maxLength={50}
+                    placeholder="e.g. Room B-204"
+                    value={sessionForm.roomLabel}
+                    onChange={(e) => setSessionForm((f) => ({ ...f, roomLabel: e.target.value }))}
+                  />
+                </label>
+
+                <label className="form-label">
+                  <span>Topic Covered <em className="opt">Optional</em></span>
+                  <input
+                    className="solo-input"
+                    type="text"
+                    maxLength={250}
+                    placeholder="e.g. Trees & Graph Traversal"
+                    value={sessionForm.topicCovered}
+                    onChange={(e) => setSessionForm((f) => ({ ...f, topicCovered: e.target.value }))}
+                  />
+                </label>
+              </div>
+
+              {sessionForm.sessionType === 'REGULAR' && (
+                <label className="campus-check-row">
+                  <input
+                    type="checkbox"
+                    checked={sessionForm.addToRoutine}
+                    onChange={(e) => setSessionForm((f) => ({ ...f, addToRoutine: e.target.checked }))}
+                  />
+                  <span>Save this regular class slot to my weekly routine automatically</span>
+                </label>
+              )}
+
+              <label className="campus-check-row">
+                <input
+                  type="checkbox"
+                  checked={sessionForm.useCurrentGps}
+                  onChange={(e) => setSessionForm((f) => ({ ...f, useCurrentGps: e.target.checked }))}
+                />
+                <span>Use my current GPS location as the geofence center (uses campus default if unchecked)</span>
+              </label>
+
+              <div className="profile-actions-row">
+                <button type="submit" className="pill-btn primary" disabled={busyKey === 'start'}>
+                  {busyKey === 'start' ? 'Starting Session…' : 'Start Live OTP Session'}
+                </button>
+              </div>
+            </>
+          )}
+        </form>
+      )}
+    </div>
+  )
+}
+
+export function FacultyAcademicPanel({
+  token,
+  userId,
+  faculty,
+  classes,
+  sessions,
+  departmentStudents,
+  departments,
+  semesters,
+  onReload,
+}) {
+  const [showCreateSubject, setShowCreateSubject] = useState(false)
+  const [statusFilter, setStatusFilter] = useState('PENDING')
+  const [logsModal, setLogsModal] = useState(null)
+  const [busyKey, setBusyKey] = useState('')
+  const [feedback, setFeedback] = useState(null)
+
+  const filteredStudents = (departmentStudents || []).filter(
+    (s) => statusFilter === 'ALL' || s.verificationStatus === statusFilter,
+  )
+
+  async function handleVerify(student, approved) {
+    setBusyKey(`st-${student.id}`)
+    setFeedback(null)
+    try {
+      await verifyOrRejectStudent(token, student.id, {
+        verifierUserId: userId,
+        approved,
+        remarks: approved
+          ? `Verified by ${faculty.displayName} (Faculty)`
+          : `Rejected by ${faculty.displayName} (Faculty)`,
+      })
+      setFeedback({
+        type: 'success',
+        message: `${student.displayName || student.rollNumber} marked ${approved ? 'VERIFIED' : 'REJECTED'}.`,
+      })
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function openLogs(student) {
+    setBusyKey(`logs-${student.id}`)
+    try {
+      const logs = await getStudentVerificationLogs(token, student.id)
+      setLogsModal({ student, logs })
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  async function handleDownloadCsv() {
+    setBusyKey('csv')
+    setFeedback(null)
+    try {
+      await downloadFacultyCsv(token, { facultyId: faculty.id })
+      setFeedback({ type: 'success', message: 'Downloaded attendance CSV report.' })
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  return (
+    <div className="campus-stack">
+      {feedback && (
+        <p className={`campus-notice ${feedback.type === 'error' ? 'error' : 'success'}`} role="alert">
+          {feedback.message}
+        </p>
+      )}
+
+      {showCreateSubject ? (
+        <FacultyCreateSubjectForm
+          token={token}
+          faculty={faculty}
+          departments={departments}
+          semesters={semesters}
+          onCancel={() => setShowCreateSubject(false)}
+          onCreated={async () => {
+            setShowCreateSubject(false)
+            await onReload()
+          }}
+        />
+      ) : (
+        <div className="bento-card">
+          <div className="home-section-head">
+            <div>
+              <h3>My Subjects ({classes.length})</h3>
+              <p className="campus-subtext">Share join codes with students or auto-publish to selected departments.</p>
+            </div>
+            <button type="button" className="pill-btn primary" onClick={() => setShowCreateSubject(true)}>
+              + Add Subject
+            </button>
+          </div>
+
+          <div className="campus-chip-list">
+            {classes.length === 0 ? (
+              <p className="campus-subtext">No subjects created yet.</p>
+            ) : (
+              classes.map((c) => (
+                <div key={c.id} className="campus-mini-card">
+                  <strong>{c.subjectName} {c.subjectCode ? `(${c.subjectCode})` : ''}</strong>
+                  <span>
+                    {c.semesterName} · Batch {c.batchLabel || 'All'} · Join Code:{' '}
+                    <strong className="campus-mono">{c.joinCode}</strong>
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="bento-card">
+        <div className="home-section-head">
+          <div>
+            <h3>Department Student Verification ({faculty.departmentCode})</h3>
+            <p className="campus-subtext">
+              Verify pending students once confirmed — their identity locks permanently with an audit log.
+            </p>
+          </div>
+          <div className="campus-chip-row">
+            {['PENDING', 'VERIFIED', 'REJECTED', 'ALL'].map((status) => (
+              <button
+                key={status}
+                type="button"
+                className={`campus-filter-chip ${statusFilter === status ? 'active' : ''}`}
+                onClick={() => setStatusFilter(status)}
+              >
+                {status}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="campus-history-list">
+          {filteredStudents.length === 0 ? (
+            <p className="campus-subtext">No students in {statusFilter} status.</p>
+          ) : (
+            filteredStudents.map((s) => (
+              <div key={s.id} className="campus-history-row">
+                <div>
+                  <strong>{s.displayName || s.username}</strong>{' '}
+                  <span className="campus-mono campus-subtext">
+                    ({s.rollNumber}{s.registrationNumber ? ` · Reg ${s.registrationNumber}` : ''})
+                  </span>
+                  <div className="campus-subtext">
+                    {s.semesterName} · {s.batchLabel} · {s.email}
+                  </div>
+                </div>
+                <div className="campus-inline-group">
+                  <span
+                    className={`campus-pill ${
+                      s.verificationStatus === 'VERIFIED'
+                        ? 'ok'
+                        : s.verificationStatus === 'REJECTED'
+                          ? 'danger'
+                          : 'warn'
+                    }`}
+                  >
+                    {s.verificationStatus}
+                  </span>
+                  {s.verificationStatus !== 'VERIFIED' && (
+                    <>
+                      <button
+                        type="button"
+                        className="pill-btn primary"
+                        disabled={busyKey === `st-${s.id}`}
+                        onClick={() => handleVerify(s, true)}
+                      >
+                        Verify
+                      </button>
+                      {s.verificationStatus === 'PENDING' && (
+                        <button
+                          type="button"
+                          className="pill-btn danger-soft"
+                          disabled={busyKey === `st-${s.id}`}
+                          onClick={() => handleVerify(s, false)}
+                        >
+                          Reject
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="pill-btn secondary"
+                    disabled={busyKey === `logs-${s.id}`}
+                    onClick={() => openLogs(s)}
+                  >
+                    Logs
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="bento-card">
+        <div className="home-section-head">
+          <div>
+            <h3>Session Reports &amp; CSV Export ({sessions.length})</h3>
+            <p className="campus-subtext">CSV rows include Normal (Regular) vs Extra class mode, Roll No, and Registration No.</p>
+          </div>
+          <button
+            type="button"
+            className="pill-btn primary"
+            disabled={busyKey === 'csv'}
+            onClick={handleDownloadCsv}
+          >
+            {busyKey === 'csv' ? 'Downloading…' : 'Download Excel CSV'}
+          </button>
+        </div>
+
+        <div className="campus-history-list">
+          {sessions.length === 0 ? (
+            <p className="campus-subtext">No attendance sessions recorded yet.</p>
+          ) : (
+            sessions.slice(0, 10).map((s) => (
+              <div key={s.id} className="campus-history-row">
+                <div>
+                  <strong>{s.subjectName}</strong> · <span className="campus-tag">{s.classModeLabel}</span>
+                  <div className="campus-subtext">
+                    {s.sessionDate} · {formatTimeRange(s.scheduledStart, s.scheduledEnd)} · {s.roomLabel || 'No room'}
+                  </div>
+                </div>
+                <span className={`campus-pill ${s.status === 'OPEN' ? 'live' : s.status === 'CLOSED' ? 'ok' : 'danger'}`}>
+                  {s.status}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {logsModal && (
+        <div className="bento-card">
+          <div className="home-section-head">
+            <h3>Verification Audit · {logsModal.student.rollNumber}</h3>
+            <button type="button" className="pill-btn secondary" onClick={() => setLogsModal(null)}>
+              Close
+            </button>
+          </div>
+          <div className="campus-history-list">
+            {logsModal.logs.map((l) => (
+              <div key={l.id} className="campus-history-row">
+                <div>
+                  <strong>{l.action}</strong> ({l.fromStatus || '—'} → {l.toStatus})
+                  <div className="campus-subtext">
+                    {l.actorName} ({l.actorRole}) · {l.remarks || '—'}
+                  </div>
+                </div>
+                <span className="campus-subtext">{new Date(l.createdAt).toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
+  const [form, setForm] = useState(() => ({
+    facultyClassId: classes[0]?.id ? String(classes[0].id) : '',
+    dayOfWeek: WEEKDAYS[Math.min(5, (new Date().getDay() + 6) % 7)],
+    startTime: '10:00',
+    endTime: '11:00',
+    roomLabel: '',
+  }))
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState(null)
+  const effectiveClassId = form.facultyClassId || (classes[0]?.id ? String(classes[0].id) : '')
+
+  async function handleAddSlot(event) {
+    event.preventDefault()
+    if (busy || !effectiveClassId) return
+    setBusy(true)
+    setFeedback(null)
+    try {
+      await createTimetableSlot(token, {
+        facultyClassId: Number(effectiveClassId),
+        dayOfWeek: form.dayOfWeek,
+        startTime: form.startTime,
+        endTime: form.endTime,
+        roomLabel: form.roomLabel.trim() || null,
+      })
+      setFeedback({ type: 'success', message: 'Routine slot added.' })
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleToggleSlot(slot) {
+    setBusy(true)
+    try {
+      await toggleTimetableSlotStatus(token, slot.id, !slot.active)
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="campus-stack">
+      {classes.length > 0 && (
+        <form className="bento-card campus-form" onSubmit={handleAddSlot}>
+          <div className="home-section-head">
+            <h3>Add Weekly Routine Slot</h3>
+          </div>
+          <div className="campus-grid-2">
+            <label className="form-label">
+              <span>Subject</span>
+              <select
+                className="select-box"
+                value={effectiveClassId}
+                onChange={(e) => setForm((f) => ({ ...f, facultyClassId: e.target.value }))}
+              >
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>{c.subjectName}</option>
+                ))}
+              </select>
+            </label>
+            <label className="form-label">
+              <span>Day</span>
+              <select
+                className="select-box"
+                value={form.dayOfWeek}
+                onChange={(e) => setForm((f) => ({ ...f, dayOfWeek: e.target.value }))}
+              >
+                {WEEKDAYS.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </label>
+            <label className="form-label">
+              <span>Start Time</span>
+              <input
+                className="solo-input campus-mono"
+                type="time"
+                required
+                value={form.startTime}
+                onChange={(e) => setForm((f) => ({ ...f, startTime: e.target.value }))}
+              />
+            </label>
+            <label className="form-label">
+              <span>End Time</span>
+              <input
+                className="solo-input campus-mono"
+                type="time"
+                required
+                value={form.endTime}
+                onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))}
+              />
+            </label>
+            <label className="form-label">
+              <span>Room</span>
+              <input
+                className="solo-input"
+                type="text"
+                placeholder="Room B-204"
+                value={form.roomLabel}
+                onChange={(e) => setForm((f) => ({ ...f, roomLabel: e.target.value }))}
+              />
+            </label>
+          </div>
+          {feedback && (
+            <p className={`campus-notice ${feedback.type === 'error' ? 'error' : 'success'}`}>
+              {feedback.message}
+            </p>
+          )}
+          <div className="profile-actions-row">
+            <button type="submit" className="pill-btn primary" disabled={busy}>
+              Save Routine Slot
+            </button>
+          </div>
+        </form>
+      )}
+
+      {timetable.length === 0 ? (
+        <div className="bento-card">
+          <h3>No Weekly Routine Slots Yet</h3>
+          <p className="campus-subtext">
+            Add slots above or check &ldquo;Save to weekly routine&rdquo; when starting a Regular attendance session.
+          </p>
+        </div>
+      ) : (
+        WEEKDAYS.filter((day) => timetable.some((slot) => slot.dayOfWeek === day)).map((day) => (
+          <div key={day} className="home-classes-card">
+            <div className="home-section-head">
+              <h3>{day}</h3>
+            </div>
+            <div className="home-classes-list">
+              {timetable
+                .filter((slot) => slot.dayOfWeek === day)
+                .map((slot) => (
+                  <div key={slot.id} className="home-class-row">
+                    <span className={`class-track-dot ${slot.active ? 'ongoing' : 'next'}`} aria-hidden="true" />
+                    <span className="class-icon-box tone-purple" aria-hidden="true">
+                      <Icon name="calendar" />
+                    </span>
+                    <div className="class-meta">
+                      <strong>{slot.subjectName}</strong>
+                      <span>
+                        {formatTimeRange(slot.startTime, slot.endTime)} · {slot.roomLabel || 'Room TBA'} · Batch {slot.batchLabel || 'All'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="pill-btn secondary"
+                      disabled={busy}
+                      onClick={() => handleToggleSlot(slot)}
+                    >
+                      {slot.active ? 'Active' : 'Paused'}
+                    </button>
+                  </div>
+                ))}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  )
+}

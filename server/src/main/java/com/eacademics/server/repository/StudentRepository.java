@@ -17,6 +17,10 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 
     boolean existsByRollNumberIgnoreCaseAndIdNot(String rollNumber, Long id);
 
+    boolean existsByRegistrationNumberIgnoreCase(String registrationNumber);
+
+    boolean existsByRegistrationNumberIgnoreCaseAndIdNot(String registrationNumber, Long id);
+
     @Query("""
             SELECT s FROM Student s
             JOIN FETCH s.user u

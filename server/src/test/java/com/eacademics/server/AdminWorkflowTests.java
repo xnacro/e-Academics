@@ -55,7 +55,9 @@ import org.springframework.web.context.WebApplicationContext;
 @TestPropertySource(properties = {
         "GOOGLE_CLIENT_ID=test-google-client-id",
         "GOOGLE_CLIENT_SECRET=test-google-client-secret",
-        "JWT_SECRET_BASE64=ZWNhbXB1cy10ZXN0LWp3dC1zZWNyZXQta2V5LTMyYnk="
+        "JWT_SECRET_BASE64=ZWNhbXB1cy10ZXN0LWp3dC1zZWNyZXQta2V5LTMyYnk=",
+        "spring.datasource.hikari.maximum-pool-size=2",
+        "spring.datasource.hikari.minimum-idle=1"
 })
 @Transactional
 class AdminWorkflowTests {
@@ -128,10 +130,30 @@ class AdminWorkflowTests {
         assertFalse(loginResult.admin().superAdmin());
         String stdAdminToken = loginResult.accessToken();
 
-        // Campus user can access public profile APIs, NEVER /api/admin/**
+        // Campus user can access public profile & campus-context APIs, NEVER /api/admin/** or faculty/admin routes
         mockMvc.perform(get("/api/account/profile")
                         .header("Authorization", "Bearer " + campusToken))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(campusUser.getId().toString()));
+
+        mockMvc.perform(get("/api/account/campus-context")
+                        .header("Authorization", "Bearer " + campusToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profile.userId").value(campusUser.getId().toString()));
+
+        mockMvc.perform(get("/api/students")
+                        .header("Authorization", "Bearer " + campusToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/students/by-user/" + UUID.randomUUID())
+                        .header("Authorization", "Bearer " + campusToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/attendance-sessions")
+                        .header("Authorization", "Bearer " + campusToken)
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/api/admin/me")
                         .header("Authorization", "Bearer " + campusToken))

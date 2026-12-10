@@ -1,0 +1,381 @@
+import { useState } from 'react'
+import { Icon } from '../../../components/Icon'
+import {
+  captureBrowserLocation,
+  joinClassByCode,
+  markAttendance,
+} from '../services/campusApi'
+import { StudentEnrollmentCard } from './StudentEnrollmentCard'
+
+const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
+const SUBJECT_TONES = ['blue', 'purple', 'amber']
+
+function formatTimeRange(start, end) {
+  const short = (value) => (value ? String(value).slice(0, 5) : '--:--')
+  return `${short(start)} - ${short(end)}`
+}
+
+export function StudentLiveSessionsCard({
+  token,
+  userId,
+  student,
+  openSessions,
+  history,
+  onAttendanceMarked,
+}) {
+  const [selectedSessionId, setSelectedSessionId] = useState(null)
+  const [otp, setOtp] = useState('')
+  const [busyId, setBusyId] = useState(null)
+  const [feedback, setFeedback] = useState(null)
+
+  if (!student) {
+    return null
+  }
+
+  const markedBySession = new Map((history || []).map((rec) => [rec.sessionId, rec]))
+
+  async function submitMark(event, sessionId) {
+    event.preventDefault()
+    if (busyId) return
+    setBusyId(sessionId)
+    setFeedback(null)
+    try {
+      const gps = await captureBrowserLocation()
+      const record = await markAttendance(token, sessionId, {
+        studentUserId: userId,
+        otp: otp.trim(),
+        ...gps,
+      })
+      const statusText = record.status === 'PENDING_VERIFICATION'
+        ? 'Marked as Pending Verification (awaiting faculty verification).'
+        : `Attendance marked ${record.status}!`
+      setFeedback({
+        type: 'success',
+        message: `${statusText} Distance from campus: ${Math.round(record.distanceFromCampusMeters || 0)}m.`,
+      })
+      setOtp('')
+      setSelectedSessionId(null)
+      await onAttendanceMarked()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <div className="bento-card campus-live-card">
+      <div className="home-section-head">
+        <div>
+          <span className="bento-eyebrow">LIVE CLASSES · {student.departmentCode} · {student.batchLabel}</span>
+          <h3>Ongoing Attendance</h3>
+        </div>
+        <span className={`campus-pill ${openSessions.length > 0 ? 'live' : ''}`}>
+          {openSessions.length > 0 ? `${openSessions.length} Live Now` : 'No Active Class'}
+        </span>
+      </div>
+
+      {student.verificationStatus === 'PENDING' && (
+        <p className="campus-notice warn">
+          Your student verification is pending ({student.rollNumber}). You can still mark attendance — it will record as <strong>PENDING_VERIFICATION</strong> until a faculty approves you.
+        </p>
+      )}
+
+      {feedback && (
+        <p className={`campus-notice ${feedback.type === 'error' ? 'error' : 'success'}`} role="alert">
+          {feedback.message}
+        </p>
+      )}
+
+      {openSessions.length === 0 ? (
+        <p className="campus-subtext">
+          No faculty is taking attendance for your branch and batch right now. Active sessions appear here automatically.
+        </p>
+      ) : (
+        <div className="campus-stack">
+          {openSessions.map((session) => {
+            const existing = markedBySession.get(session.id)
+            const isOpen = selectedSessionId === session.id || (!existing && openSessions.length === 1)
+            return (
+              <div key={session.id} className="campus-session-box">
+                <div className="campus-session-top">
+                  <div>
+                    <strong>{session.subjectName}</strong>
+                    <div className="campus-subtext">
+                      {session.facultyDisplayName} · {formatTimeRange(session.scheduledStart, session.scheduledEnd)} ·{' '}
+                      {session.roomLabel || 'Classroom'} · <span className="campus-tag">{session.classModeLabel}</span>
+                    </div>
+                  </div>
+                  {existing ? (
+                    <span className={`campus-pill ${existing.status === 'PRESENT' ? 'ok' : 'warn'}`}>
+                      {existing.status}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="pill-btn primary"
+                      onClick={() => {
+                        setSelectedSessionId(session.id)
+                        setOtp('')
+                        setFeedback(null)
+                      }}
+                    >
+                      Mark Attendance
+                    </button>
+                  )}
+                </div>
+
+                {!existing && isOpen && (
+                  <form className="campus-otp-row" onSubmit={(e) => submitMark(e, session.id)}>
+                    <input
+                      className="solo-input campus-mono"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                      placeholder="Enter 6-digit OTP"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                    />
+                    <button type="submit" className="pill-btn primary" disabled={busyId === session.id}>
+                      {busyId === session.id ? 'Checking GPS & OTP…' : 'Submit OTP + GPS'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function StudentAcademicPanel({
+  token,
+  userId,
+  student,
+  departments,
+  semesters,
+  classes,
+  summary,
+  history,
+  overallPercent,
+  presentTotal,
+  absentTotal,
+  onReload,
+}) {
+  const [joinCode, setJoinCode] = useState('')
+  const [joinBusy, setJoinBusy] = useState(false)
+  const [joinMsg, setJoinMsg] = useState(null)
+
+  async function handleJoinClass(event) {
+    event.preventDefault()
+    if (joinBusy || !joinCode.trim()) return
+    setJoinBusy(true)
+    setJoinMsg(null)
+    try {
+      const enrolled = await joinClassByCode(token, userId, joinCode.trim().toUpperCase())
+      setJoinMsg({ type: 'success', text: `Joined ${enrolled.subjectName} (${enrolled.facultyDisplayName}).` })
+      setJoinCode('')
+      await onReload()
+    } catch (err) {
+      setJoinMsg({ type: 'error', text: err.message })
+    } finally {
+      setJoinBusy(false)
+    }
+  }
+
+  return (
+    <div className="campus-stack">
+      <div className="home-panel-grid">
+        <div className="bento-card dark-card">
+          <span className="bento-eyebrow">ATTENDANCE SUMMARY</span>
+          <div className="bento-stat-big">{overallPercent}%</div>
+          <p className="bento-muted-light">
+            {presentTotal} attended · {absentTotal} absent across {summary.length} subject(s).
+          </p>
+        </div>
+
+        <StudentEnrollmentCard
+          token={token}
+          userId={userId}
+          student={student}
+          departments={departments}
+          semesters={semesters}
+          onSaved={onReload}
+        />
+      </div>
+
+      {student && (
+        <>
+          <div className="bento-card">
+            <div className="home-section-head">
+              <div>
+                <h3>Subject Attendance</h3>
+                <p className="campus-subtext">Real-time attendance percentage recorded across your classes.</p>
+              </div>
+            </div>
+
+            {summary.length === 0 ? (
+              <p className="campus-subtext">No attendance records recorded yet.</p>
+            ) : (
+              <div className="course-progress-list">
+                {summary.map((course, idx) => (
+                  <div key={course.facultyClassId} className="course-progress-row">
+                    <div className="course-progress-meta">
+                      <strong>{course.subjectName}</strong>
+                      <span>
+                        {course.subjectCode || course.subjectType} · {course.presentCount + course.manualOverrideCount}/
+                        {course.totalSessionsRecorded} attended
+                        {course.pendingVerificationCount > 0 ? ` · ${course.pendingVerificationCount} pending` : ''}
+                      </span>
+                    </div>
+                    <div className="course-bar-wrap">
+                      <div className="course-bar">
+                        <span
+                          className={`course-fill tone-${SUBJECT_TONES[idx % SUBJECT_TONES.length]}`}
+                          style={{ width: `${Math.min(100, Math.round(course.attendancePercentage))}%` }}
+                        />
+                      </div>
+                      <strong>{Math.round(course.attendancePercentage)}%</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="home-panel-grid">
+            <div className="bento-card">
+              <div className="home-section-head">
+                <h3>Join Subject by Code</h3>
+              </div>
+              <form className="campus-otp-row" onSubmit={handleJoinClass}>
+                <input
+                  className="solo-input campus-mono"
+                  type="text"
+                  maxLength={20}
+                  required
+                  placeholder="Enter join code (e.g. CL-AB12)"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                />
+                <button type="submit" className="pill-btn primary" disabled={joinBusy}>
+                  {joinBusy ? 'Joining…' : 'Join Class'}
+                </button>
+              </form>
+              {joinMsg && (
+                <p className={`campus-notice ${joinMsg.type === 'error' ? 'error' : 'success'}`} style={{ marginTop: 10 }}>
+                  {joinMsg.text}
+                </p>
+              )}
+              <div className="campus-chip-list" style={{ marginTop: 12 }}>
+                {classes.length === 0 ? (
+                  <span className="campus-subtext">No visible subjects yet for your semester/branch.</span>
+                ) : (
+                  classes.map((c) => (
+                    <div key={c.id} className="campus-mini-card">
+                      <strong>{c.subjectName}</strong>
+                      <span>{c.facultyDisplayName} · {c.joinCode || c.subjectType}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="bento-card">
+              <div className="home-section-head">
+                <h3>Recent Attendance History</h3>
+              </div>
+              {history.length === 0 ? (
+                <p className="campus-subtext">No attendance submissions yet.</p>
+              ) : (
+                <div className="campus-history-list">
+                  {history.slice(0, 8).map((rec) => (
+                    <div key={rec.id} className="campus-history-row">
+                      <div>
+                        <strong>{rec.subjectName}</strong>
+                        <div className="campus-subtext">
+                          {rec.sessionDate} · {formatTimeRange(rec.scheduledStart, rec.scheduledEnd)} · {rec.classModeLabel}
+                        </div>
+                      </div>
+                      <span
+                        className={`campus-pill ${
+                          rec.status === 'PRESENT' || rec.status === 'MANUAL_OVERRIDE'
+                            ? 'ok'
+                            : rec.status === 'PENDING_VERIFICATION'
+                              ? 'warn'
+                              : 'danger'
+                        }`}
+                      >
+                        {rec.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function StudentCalendarPanel({ student, timetable }) {
+  const [todayName] = useState(() => WEEKDAYS[(new Date().getDay() + 6) % 7])
+
+  if (!student) {
+    return (
+      <div className="bento-card">
+        <h3>Weekly Timetable</h3>
+        <p className="campus-subtext">
+          Complete your student enrollment under the Academic tab first to view your branch timetable.
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="campus-stack">
+      {timetable.length === 0 ? (
+        <div className="bento-card">
+          <h3>No Routine Slots Added Yet</h3>
+          <p className="campus-subtext">
+            When your faculty starts a Regular class and chooses to add it to the routine, your weekly schedule appears here automatically.
+          </p>
+        </div>
+      ) : (
+        WEEKDAYS.filter((day) => timetable.some((slot) => slot.dayOfWeek === day)).map((day) => (
+          <div key={day} className="home-classes-card">
+            <div className="home-section-head">
+              <h3>{day}</h3>
+              {day === todayName && <span className="campus-pill live">Today</span>}
+            </div>
+            <div className="home-classes-list">
+              {timetable
+                .filter((slot) => slot.dayOfWeek === day)
+                .map((slot) => (
+                  <div key={slot.id} className="home-class-row">
+                    <span className={`class-track-dot ${day === todayName ? 'ongoing' : 'next'}`} aria-hidden="true" />
+                    <span className="class-icon-box tone-blue" aria-hidden="true">
+                      <Icon name="book" />
+                    </span>
+                    <div className="class-meta">
+                      <strong>{slot.subjectName}</strong>
+                      <span>
+                        {formatTimeRange(slot.startTime, slot.endTime)} · {slot.roomLabel || 'Room TBA'} · {slot.facultyDisplayName}
+                      </span>
+                    </div>
+                    <span className="class-badge next">{slot.subjectCode || slot.batchLabel || 'Class'}</span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  )
+}

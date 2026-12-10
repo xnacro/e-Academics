@@ -315,7 +315,12 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
                       <tbody>
                         {pendingStudentsList.slice(0, 6).map((s) => (
                           <tr key={s.id}>
-                            <td className="adm-mono">{s.rollNumber}</td>
+                            <td className="adm-mono">
+                              <div>{s.rollNumber}</div>
+                              {s.registrationNumber && (
+                                <div className="adm-muted">Reg: {s.registrationNumber}</div>
+                              )}
+                            </td>
                             <td>{s.displayName}</td>
                             <td><span className="adm-badge adm-badge-blue">{s.departmentCode}</span></td>
                             <td className="adm-muted">{s.batchLabel}</td>

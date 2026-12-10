@@ -3,6 +3,7 @@ package com.eacademics.server.controllers;
 import com.eacademics.server.services.AccountAccessService;
 import com.eacademics.server.services.AccountAccessService.AccountRequestException;
 import com.eacademics.server.services.AccountAccessService.AuthResult;
+import com.eacademics.server.services.AccountAccessService.CampusContext;
 import com.eacademics.server.services.AccountAccessService.Details;
 import com.eacademics.server.services.AccountAccessService.ProfileView;
 import com.eacademics.server.services.AccountAccessService.UsernameCheck;
@@ -57,6 +58,11 @@ public class AccountAccessController {
     @GetMapping("/profile")
     public ProfileView profile(@AuthenticationPrincipal Jwt jwt) {
         return service.details(UUID.fromString(jwt.getSubject()));
+    }
+
+    @GetMapping("/campus-context")
+    public CampusContext campusContext(@AuthenticationPrincipal Jwt jwt) {
+        return service.campusContext(UUID.fromString(jwt.getSubject()));
     }
 
     @PutMapping("/profile")

@@ -31,12 +31,15 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.DefaultCorsProcessor;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -109,6 +112,28 @@ public class SecurityConfig {
             return Boolean.parseBoolean(authGatewayCors.strip());
         }
         return catalystPort != null && !catalystPort.isBlank();
+    }
+
+    public static boolean hasElevatedRole() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null) {
+            return false;
+        }
+        return auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(role -> "ROLE_ADMIN".equals(role) || "ROLE_FACULTY".equals(role));
+    }
+
+    public static void requireSelfOrElevated(Jwt jwt, UUID targetUserId) {
+        if (jwt == null || jwt.getSubject() == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        if (hasElevatedRole()) {
+            return;
+        }
+        if (targetUserId == null || !UUID.fromString(jwt.getSubject()).equals(targetUserId)) {
+            throw new AccessDeniedException("You can only access your own academic records");
+        }
     }
 
     public static CorsFilter buildCorsFilter(CorsConfigurationSource source, boolean gatewayManagesCors) {
@@ -273,7 +298,30 @@ public class SecurityConfig {
                                 "/api/academic-years/**",
                                 "/api/semesters/**",
                                 "/api/faculty/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/students").hasRole("USER")
+                        .requestMatchers(HttpMethod.GET, "/api/students", "/api/students/*/verification-logs")
+                                .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.PATCH, "/api/students/*/verify").hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.POST, "/api/faculty-classes/join").hasRole("USER")
+                        .requestMatchers(HttpMethod.GET, "/api/faculty-classes/*/students")
+                                .hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.POST, "/api/faculty-classes/**", "/api/timetable-slots/**")
+                                .hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.PUT, "/api/faculty-classes/**", "/api/timetable-slots/**")
+                                .hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.PATCH, "/api/faculty-classes/**", "/api/timetable-slots/**")
+                                .hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.POST, "/api/attendance-sessions/*/mark").hasRole("USER")
+                        .requestMatchers(HttpMethod.POST, "/api/attendance-sessions/**")
+                                .hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.PATCH, "/api/attendance-sessions/**")
+                                .hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/attendance-sessions",
+                                "/api/attendance-sessions/*/records",
+                                "/api/attendance-sessions/*/reconciliation",
+                                "/api/attendance-sessions/reports",
+                                "/api/attendance-sessions/export").hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))

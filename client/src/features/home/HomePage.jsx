@@ -1,47 +1,49 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import campusArt from '../../assets/campus.png'
 import { Icon } from '../../components/Icon'
 import { AvatarPreview } from '../auth/components/AvatarPreview'
 import { formatBranchShort, formatCollegeShort } from '../auth/data/campusOptions'
+import {
+  FacultyAcademicPanel,
+  FacultyCalendarPanel,
+  FacultyLivePanel,
+} from './components/FacultyWorkspace'
+import { StudentEnrollmentCard } from './components/StudentEnrollmentCard'
+import {
+  StudentAcademicPanel,
+  StudentCalendarPanel,
+  StudentLiveSessionsCard,
+} from './components/StudentWorkspace'
 import { ProfileTab } from './ProfileTab'
+import {
+  getCampusContext,
+  getStudentHistory,
+  getStudentOpenSessions,
+  getStudentSummary,
+  getStudentTimetable,
+  getStudentVisibleClasses,
+  listDepartments,
+  listDepartmentStudents,
+  listFacultyClasses,
+  listFacultySessions,
+  listFacultyTimetable,
+  listSemesters,
+} from './services/campusApi'
 import './home.css'
 
 const FEATURE_TILES = [
   { id: 'attendance', label: 'Attendance', icon: 'calendarCheck', tab: 'academic', tone: 'blue' },
-  { id: 'courses', label: 'Courses', icon: 'book', tab: 'academic', tone: 'amber' },
+  { id: 'courses', label: 'Subjects', icon: 'book', tab: 'academic', tone: 'amber' },
   { id: 'academic', label: 'Academic', icon: 'barChart', tab: 'academic', tone: 'mint' },
-  { id: 'exam', label: 'Exam', icon: 'clipboard', tab: 'calendar', tone: 'purple' },
-  { id: 'more', label: 'More', icon: 'grid', tab: 'profile', tone: 'pink' },
-]
-
-const CLASSES_TODAY = [
-  {
-    id: 'web-dev',
-    title: 'Web Development',
-    time: '10:00 AM - 11:00 AM',
-    room: 'Room B-204',
-    status: 'Ongoing',
-    statusType: 'ongoing',
-    tone: 'blue',
-    icon: 'code',
-  },
-  {
-    id: 'dbms',
-    title: 'Database Management',
-    time: '11:15 AM - 12:15 PM',
-    room: 'Room B-205',
-    status: 'Next',
-    statusType: 'next',
-    tone: 'purple',
-    icon: 'database',
-  },
+  { id: 'timetable', label: 'Timetable', icon: 'clipboard', tab: 'calendar', tone: 'purple' },
+  { id: 'more', label: 'Profile', icon: 'grid', tab: 'profile', tone: 'pink' },
 ]
 
 const QUICK_ACTIONS = [
-  { id: 'assignments', label: 'Assignments', icon: 'fileText', tone: 'blue', tab: 'academic' },
+  { id: 'subjects', label: 'Subjects & Join', icon: 'book', tone: 'blue', tab: 'academic' },
   { id: 'timetable', label: 'Timetable', icon: 'calendar', tone: 'green', tab: 'calendar' },
-  { id: 'resources', label: 'Resources', icon: 'layers', tone: 'amber', tab: 'academic' },
-  { id: 'notices', label: 'Notices', icon: 'bell', tone: 'purple', tab: 'community' },
+  { id: 'history', label: 'Attendance Log', icon: 'layers', tone: 'amber', tab: 'academic' },
+  { id: 'community', label: 'Campus Card', icon: 'bell', tone: 'purple', tab: 'community' },
 ]
 
 const NAV_ITEMS = [
@@ -52,13 +54,7 @@ const NAV_ITEMS = [
   { id: 'profile', label: 'Profile', icon: 'user', dot: 'pink' },
 ]
 
-const SAMPLE_COURSES = [
-  { id: 'web-dev', code: 'CS-501', name: 'Web Development', room: 'Room B-204', attendance: 82, tone: 'blue' },
-  { id: 'dbms', code: 'CS-503', name: 'Database Management', room: 'Room B-205', attendance: 76, tone: 'purple' },
-  { id: 'networks', code: 'CS-505', name: 'Computer Networks', room: 'Lab C-102', attendance: 75, tone: 'amber' },
-]
-
-const ATTENDANCE_SUMMARY = { present: 14, absent: 4, percent: 78 }
+const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
 const RING_RADIUS = 30
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
@@ -74,10 +70,119 @@ function getFirstName(profile) {
   return raw.split(/\s+/)[0] || 'Student'
 }
 
-export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
+function shortTimeRange(start, end) {
+  const fmt = (v) => (v ? String(v).slice(0, 5) : '--:--')
+  return `${fmt(start)} - ${fmt(end)}`
+}
+
+async function fetchCampusWorkspace(token) {
+  const ctx = await getCampusContext(token)
+  const userId = ctx.profile?.userId
+
+  if (ctx.faculty) {
+    const [departments, semesters, classes, sessions, timetable, departmentStudents] = await Promise.all([
+      listDepartments(token, true),
+      listSemesters(token, true),
+      listFacultyClasses(token, ctx.faculty.id, true),
+      listFacultySessions(token, ctx.faculty.id),
+      listFacultyTimetable(token, ctx.faculty.id, false),
+      listDepartmentStudents(token, { departmentId: ctx.faculty.departmentId, activeOnly: true }),
+    ])
+    return {
+      context: ctx,
+      departments,
+      semesters,
+      studentData: { openSessions: [], classes: [], timetable: [], history: [], summary: [] },
+      facultyData: { classes, sessions, timetable, departmentStudents },
+    }
+  }
+
+  if (ctx.student && userId) {
+    const needsCatalog = ctx.student.verificationStatus !== 'VERIFIED'
+    const [openSessions, classes, timetable, history, summary, departments, semesters] = await Promise.all([
+      getStudentOpenSessions(token, userId),
+      getStudentVisibleClasses(token, userId),
+      getStudentTimetable(token, userId),
+      getStudentHistory(token, userId),
+      getStudentSummary(token, userId),
+      needsCatalog ? listDepartments(token, true) : Promise.resolve([]),
+      needsCatalog ? listSemesters(token, true) : Promise.resolve([]),
+    ])
+    return {
+      context: ctx,
+      departments,
+      semesters,
+      studentData: { openSessions, classes, timetable, history, summary },
+      facultyData: { classes: [], sessions: [], timetable: [], departmentStudents: [] },
+    }
+  }
+
+  const [departments, semesters] = await Promise.all([
+    listDepartments(token, true),
+    listSemesters(token, true),
+  ])
+  return {
+    context: ctx,
+    departments,
+    semesters,
+    studentData: { openSessions: [], classes: [], timetable: [], history: [], summary: [] },
+    facultyData: { classes: [], sessions: [], timetable: [], departmentStudents: [] },
+  }
+}
+
+export function HomePage({ token, profile: initialProfile, onProfileUpdated, onSignOut }) {
   const [navState, setNavState] = useState({ history: ['home'], index: 0 })
   const [alertsOpen, setAlertsOpen] = useState(false)
   const [replayKey, setReplayKey] = useState(0)
+  const [workspace, setWorkspace] = useState({
+    loading: true,
+    error: '',
+    context: { profile: initialProfile, faculty: null, student: null },
+    departments: [],
+    semesters: [],
+    studentData: { openSessions: [], classes: [], timetable: [], history: [], summary: [] },
+    facultyData: { classes: [], sessions: [], timetable: [], departmentStudents: [] },
+  })
+
+  const reloadWorkspace = useCallback(async () => {
+    try {
+      const data = await fetchCampusWorkspace(token)
+      setWorkspace({ loading: false, error: '', ...data })
+      if (data.context?.profile && onProfileUpdated) {
+        onProfileUpdated({ ...data.context.profile, avatarTone: initialProfile?.avatarTone ?? 0 })
+      }
+    } catch (err) {
+      setWorkspace((prev) => ({
+        ...prev,
+        loading: false,
+        error: err.message || 'Unable to sync campus data.',
+      }))
+    }
+  }, [token, onProfileUpdated, initialProfile?.avatarTone])
+
+  useEffect(() => {
+    let active = true
+    fetchCampusWorkspace(token)
+      .then((data) => {
+        if (!active) return
+        setWorkspace({ loading: false, error: '', ...data })
+      })
+      .catch((err) => {
+        if (!active) return
+        setWorkspace((prev) => ({
+          ...prev,
+          loading: false,
+          error: err.message || 'Unable to load campus data.',
+        }))
+      })
+    return () => {
+      active = false
+    }
+  }, [token, replayKey])
+
+  const profile = workspace.context?.profile || initialProfile
+  const faculty = workspace.context?.faculty || null
+  const student = workspace.context?.student || null
 
   const tab = navState.history[navState.index]
   const canGoBack = navState.index > 0
@@ -90,11 +195,114 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
     [profile?.collegeName],
   )
   const branchShort = useMemo(
-    () => formatBranchShort(profile?.branch) || 'B.Tech Student',
-    [profile?.branch],
+    () =>
+      faculty?.departmentName ||
+      student?.departmentName ||
+      formatBranchShort(profile?.branch) ||
+      'B.Tech Campus',
+    [faculty?.departmentName, student?.departmentName, profile?.branch],
   )
-  const subtitle = profile?.headline || (profile?.username ? `${branchShort} • @${profile.username}` : branchShort)
-  const ringOffset = RING_CIRCUMFERENCE * (1 - ATTENDANCE_SUMMARY.percent / 100)
+
+  const summaryStats = useMemo(() => {
+    const items = workspace.studentData.summary || []
+    let present = 0
+    let absent = 0
+    let recorded = 0
+    for (const item of items) {
+      present += Number(item.presentCount || 0) + Number(item.manualOverrideCount || 0)
+      absent += Number(item.absentCount || 0)
+      recorded += Number(item.totalSessionsRecorded || 0)
+    }
+    const percent = recorded > 0 ? Math.round((present * 100) / recorded) : 0
+    return { present, absent, recorded, percent }
+  }, [workspace.studentData.summary])
+
+  const facultyStats = useMemo(() => {
+    const sessions = workspace.facultyData.sessions || []
+    const openCount = sessions.filter((s) => s.status === 'OPEN').length
+    const pendingStudents = (workspace.facultyData.departmentStudents || []).filter(
+      (s) => s.verificationStatus === 'PENDING',
+    ).length
+    const subjectCount = (workspace.facultyData.classes || []).length
+    return {
+      sessionCount: sessions.length,
+      openCount,
+      pendingStudents,
+      subjectCount,
+    }
+  }, [workspace.facultyData])
+
+  const todayClasses = useMemo(() => {
+    const todayName = WEEKDAYS[(new Date().getDay() + 6) % 7]
+    if (faculty) {
+      const liveRows = (workspace.facultyData.sessions || [])
+        .filter((s) => s.status === 'OPEN')
+        .map((s) => ({
+          id: `open-${s.id}`,
+          title: s.subjectName,
+          time: shortTimeRange(s.scheduledStart, s.scheduledEnd),
+          room: s.roomLabel || 'Room TBA',
+          status: 'Live OTP',
+          statusType: 'ongoing',
+          tone: 'blue',
+          icon: 'calendarCheck',
+        }))
+      const slotRows = (workspace.facultyData.timetable || [])
+        .filter((slot) => slot.active && slot.dayOfWeek === todayName)
+        .map((slot) => ({
+          id: `slot-${slot.id}`,
+          title: slot.subjectName,
+          time: shortTimeRange(slot.startTime, slot.endTime),
+          room: slot.roomLabel || 'Room TBA',
+          status: 'Scheduled',
+          statusType: 'next',
+          tone: 'purple',
+          icon: 'book',
+        }))
+      return [...liveRows, ...slotRows].slice(0, 5)
+    }
+
+    const liveRows = (workspace.studentData.openSessions || []).map((s) => ({
+      id: `open-${s.id}`,
+      title: s.subjectName,
+      time: shortTimeRange(s.scheduledStart, s.scheduledEnd),
+      room: s.roomLabel || 'Classroom',
+      status: 'Ongoing',
+      statusType: 'ongoing',
+      tone: 'blue',
+      icon: 'calendarCheck',
+    }))
+    const slotRows = (workspace.studentData.timetable || [])
+      .filter((slot) => slot.dayOfWeek === todayName)
+      .map((slot) => ({
+        id: `slot-${slot.id}`,
+        title: slot.subjectName,
+        time: shortTimeRange(slot.startTime, slot.endTime),
+        room: slot.roomLabel || 'Room TBA',
+        status: 'Routine',
+        statusType: 'next',
+        tone: 'purple',
+        icon: 'book',
+      }))
+    return [...liveRows, ...slotRows].slice(0, 5)
+  }, [faculty, workspace.facultyData, workspace.studentData])
+
+  const ringPercent = faculty
+    ? facultyStats.subjectCount > 0
+      ? 100
+      : 0
+    : summaryStats.percent
+  const ringOffset = RING_CIRCUMFERENCE * (1 - ringPercent / 100)
+
+  const subtitle =
+    profile?.headline ||
+    (faculty
+      ? `Faculty · ${faculty.departmentCode} · @${profile?.username || 'faculty'}`
+      : student
+        ? `${student.departmentCode} · ${student.rollNumber}${student.registrationNumber ? ` · Reg ${student.registrationNumber}` : ''} · ${student.batchLabel}`
+        : profile?.username
+          ? `${branchShort} • @${profile.username}`
+          : branchShort)
 
   function openTab(nextTab) {
     setAlertsOpen(false)
@@ -118,6 +326,10 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
     setAlertsOpen(false)
     setReplayKey((k) => k + 1)
   }
+
+  const alertCount =
+    (faculty ? facultyStats.pendingStudents + facultyStats.openCount : workspace.studentData.openSessions.length) +
+    (!profile?.emailVerified ? 1 : 0)
 
   return (
     <div className="home-stage">
@@ -164,8 +376,8 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
               type="button"
               className="home-url-refresh"
               onClick={triggerReplay}
-              aria-label="Refresh workspace animation"
-              title="Refresh view"
+              aria-label="Sync campus data"
+              title="Refresh workspace"
             >
               <Icon name="refresh" />
             </button>
@@ -180,7 +392,7 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
               aria-expanded={alertsOpen}
             >
               <Icon name="bell" />
-              <span className="notif-badge" aria-hidden="true" />
+              {alertCount > 0 && <span className="notif-badge" aria-hidden="true" />}
             </button>
             <button
               type="button"
@@ -206,29 +418,55 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
               <strong>Campus alerts</strong>
               <button type="button" onClick={() => setAlertsOpen(false)}>Close</button>
             </div>
-            <div className="alert-row">
-              <span className="alert-dot blue" />
-              <div>
-                <p>Web Development is active now in Room B-204.</p>
-                <span>Sample schedule</span>
-              </div>
-            </div>
+            {faculty ? (
+              <>
+                <div className="alert-row">
+                  <span className="alert-dot blue" />
+                  <div>
+                    <p>{facultyStats.openCount} live attendance session(s) open right now.</p>
+                    <span>Faculty live control</span>
+                  </div>
+                </div>
+                <div className="alert-row">
+                  <span className={`alert-dot ${facultyStats.pendingStudents > 0 ? 'amber' : 'green'}`} />
+                  <div>
+                    <p>{facultyStats.pendingStudents} student(s) awaiting verification in {faculty.departmentCode}.</p>
+                    <span>Department queue</span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                {workspace.studentData.openSessions.length > 0 ? (
+                  workspace.studentData.openSessions.map((s) => (
+                    <div key={s.id} className="alert-row">
+                      <span className="alert-dot blue" />
+                      <div>
+                        <p>{s.subjectName} attendance is open ({s.roomLabel || 'Classroom'}).</p>
+                        <span>{s.classModeLabel} · Mark with OTP + GPS</span>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="alert-row">
+                    <span className="alert-dot green" />
+                    <div>
+                      <p>No active attendance session right now.</p>
+                      <span>{student ? `${student.departmentCode} · ${student.batchLabel}` : 'Enroll in Academic'}</span>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
             {!profile?.emailVerified && (
               <div className="alert-row">
                 <span className="alert-dot amber" />
                 <div>
-                  <p>Email verification is pending for your account.</p>
+                  <p>Sign in with Google once using this email to mark it verified.</p>
                   <span>Account check</span>
                 </div>
               </div>
             )}
-            <div className="alert-row">
-              <span className="alert-dot green" />
-              <div>
-                <p>Signed in as @{profile?.username || 'student'} ({collegeShort}).</p>
-                <span>Account synced</span>
-              </div>
-            </div>
           </div>
         )}
 
@@ -263,6 +501,12 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
         </div>
 
         <main className="home-main">
+          {workspace.error && (
+            <p className="campus-notice error" style={{ marginBottom: 14 }} role="alert">
+              {workspace.error}
+            </p>
+          )}
+
           {tab === 'home' && (
             <div className="home-dashboard" key={`home-${replayKey}`}>
               <section className="home-hero-grid" aria-label="Welcome banner">
@@ -284,7 +528,16 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                       <Icon name="cap" />
                       <span>{branchShort}</span>
                     </span>
-                    {profile?.username && (
+                    {faculty && (
+                      <span className="id-chip dark">Faculty · {faculty.departmentCode}</span>
+                    )}
+                    {student && (
+                      <span className="id-chip dark">
+                        {student.rollNumber}
+                        {student.registrationNumber ? ` · ${student.registrationNumber}` : ''}
+                      </span>
+                    )}
+                    {!faculty && !student && profile?.username && (
                       <span className="id-chip dark">@{profile.username}</span>
                     )}
                   </div>
@@ -302,10 +555,46 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                   </div>
                   <div className="home-polaroid-caption">
                     <strong>{collegeShort}</strong>
-                    <span>{profile?.username ? `@${profile.username}` : branchShort}</span>
+                    <span>{student ? student.rollNumber : faculty ? faculty.departmentCode : `@${profile?.username || 'campus'}`}</span>
                   </div>
                 </button>
               </section>
+
+              {!workspace.loading && faculty && (
+                <FacultyLivePanel
+                  token={token}
+                  userId={profile?.userId}
+                  faculty={faculty}
+                  classes={workspace.facultyData.classes}
+                  sessions={workspace.facultyData.sessions}
+                  departments={workspace.departments}
+                  semesters={workspace.semesters}
+                  onReload={reloadWorkspace}
+                />
+              )}
+
+              {!workspace.loading && !faculty && student && (
+                <StudentLiveSessionsCard
+                  token={token}
+                  userId={profile?.userId}
+                  student={student}
+                  openSessions={workspace.studentData.openSessions}
+                  history={workspace.studentData.history}
+                  onAttendanceMarked={reloadWorkspace}
+                />
+              )}
+
+              {!workspace.loading && !faculty && !student && profile?.userId && (
+                <StudentEnrollmentCard
+                  key={`enroll-${workspace.departments.length}-${workspace.semesters.length}`}
+                  token={token}
+                  userId={profile.userId}
+                  student={null}
+                  departments={workspace.departments}
+                  semesters={workspace.semesters}
+                  onSaved={reloadWorkspace}
+                />
+              )}
 
               <section className="home-tiles-row" aria-label="Campus modules">
                 {FEATURE_TILES.map((tile) => (
@@ -331,11 +620,20 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                     onClick={() => openTab('academic')}
                   >
                     <div className="att-left">
-                      <span className="att-eyebrow">THIS WEEK</span>
-                      <h2>Attendance</h2>
+                      <span className="att-eyebrow">{faculty ? 'FACULTY WORKSPACE' : 'LIVE RECORD'}</span>
+                      <h2>{faculty ? 'Sessions & Queue' : 'Attendance'}</h2>
                       <div className="att-metrics">
-                        <span className="att-stat">Present: {ATTENDANCE_SUMMARY.present}</span>
-                        <span className="att-stat muted">Absent: {ATTENDANCE_SUMMARY.absent}</span>
+                        {faculty ? (
+                          <>
+                            <span className="att-stat">Subjects: {facultyStats.subjectCount}</span>
+                            <span className="att-stat muted">Pending Students: {facultyStats.pendingStudents}</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="att-stat">Present: {summaryStats.present}</span>
+                            <span className="att-stat muted">Absent: {summaryStats.absent}</span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -352,7 +650,9 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                             strokeDashoffset={ringOffset}
                           />
                         </svg>
-                        <span className="att-ring-value">{ATTENDANCE_SUMMARY.percent}%</span>
+                        <span className="att-ring-value">
+                          {faculty ? `${facultyStats.sessionCount}` : `${summaryStats.percent}%`}
+                        </span>
                       </div>
                       <span className="att-arrow-chip" aria-hidden="true">
                         <Icon name="chevronRight" />
@@ -400,22 +700,28 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                     </div>
 
                     <div className="home-classes-list">
-                      {CLASSES_TODAY.map((item) => (
-                        <div key={item.id} className="home-class-row">
-                          <span className={`class-track-dot ${item.statusType}`} aria-hidden="true" />
-                          <span className={`class-icon-box tone-${item.tone}`} aria-hidden="true">
-                            <Icon name={item.icon} />
-                          </span>
-                          <div className="class-meta">
-                            <strong>{item.title}</strong>
-                            <span>{item.time} • {item.room}</span>
+                      {todayClasses.length === 0 ? (
+                        <p className="campus-subtext">
+                          No live or scheduled classes today. Check Calendar for the full weekly routine.
+                        </p>
+                      ) : (
+                        todayClasses.map((item) => (
+                          <div key={item.id} className="home-class-row">
+                            <span className={`class-track-dot ${item.statusType}`} aria-hidden="true" />
+                            <span className={`class-icon-box tone-${item.tone}`} aria-hidden="true">
+                              <Icon name={item.icon} />
+                            </span>
+                            <div className="class-meta">
+                              <strong>{item.title}</strong>
+                              <span>{item.time} • {item.room}</span>
+                            </div>
+                            <span className={`class-badge ${item.statusType}`}>
+                              {item.statusType === 'ongoing' && <span className="badge-dot" />}
+                              {item.status}
+                            </span>
                           </div>
-                          <span className={`class-badge ${item.statusType}`}>
-                            {item.statusType === 'ongoing' && <span className="badge-dot" />}
-                            {item.status}
-                          </span>
-                        </div>
-                      ))}
+                        ))
+                      )}
                     </div>
                   </div>
 
@@ -431,13 +737,31 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                       <div className="pass-meta">
                         <div className="pass-name-row">
                           <strong>{profile?.displayName || firstName}</strong>
-                          <span className={`pass-verify ${profile?.emailVerified ? 'ok' : ''}`}>
-                            {profile?.emailVerified ? 'Verified' : 'Unverified'}
+                          <span
+                            className={`pass-verify ${
+                              faculty || student?.verificationStatus === 'VERIFIED' || profile?.emailVerified
+                                ? 'ok'
+                                : ''
+                            }`}
+                          >
+                            {faculty
+                              ? 'FACULTY'
+                              : student
+                                ? student.verificationStatus
+                                : profile?.emailVerified
+                                  ? 'Verified Email'
+                                  : 'Unverified'}
                           </span>
                         </div>
                         <p className="pass-line">{profile?.email || 'No email synced'}</p>
                         <p className="pass-subline">
-                          {profile?.phoneNumber || 'Phone not added'} • {branchShort}
+                          {student
+                            ? [student.rollNumber, student.registrationNumber, student.batchLabel]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : faculty
+                              ? `${faculty.departmentCode} · ${faculty.employeeCode || faculty.designation || 'Faculty'}`
+                              : `${profile?.phoneNumber || 'Phone not added'} • ${branchShort}`}
                         </p>
                       </div>
                     </div>
@@ -460,11 +784,9 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
               <div className="home-panel-head">
                 <div>
                   <h2>
-                    <span className="home-highlight">Academic</span> Overview
+                    <span className="home-highlight">Academic</span> Workspace
                   </h2>
-                  <p>
-                    {branchShort} • {collegeShort} • Sample coursework metrics alongside your synced department details
-                  </p>
+                  <p>{branchShort} • {collegeShort}</p>
                 </div>
                 <button type="button" className="home-back-chip" onClick={() => openTab('home')}>
                   <Icon name="chevronLeft" />
@@ -472,59 +794,34 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                 </button>
               </div>
 
-              <div className="home-panel-grid">
-                <div className="bento-card dark-card">
-                  <span className="bento-eyebrow">WEEKLY TRACKER</span>
-                  <div className="bento-stat-big">{ATTENDANCE_SUMMARY.percent}%</div>
-                  <p className="bento-muted-light">
-                    Sample preview: {ATTENDANCE_SUMMARY.present} sessions attended, {ATTENDANCE_SUMMARY.absent} missed.
-                  </p>
-                </div>
-
-                <div className="bento-card">
-                  <span className="bento-eyebrow">ENROLLED RECORD</span>
-                  <h3>{profile?.displayName || firstName}</h3>
-                  <div className="bento-kv-list">
-                    <div>
-                      <span>College</span>
-                      <strong>{profile?.collegeName || 'Not set'}</strong>
-                    </div>
-                    <div>
-                      <span>Branch</span>
-                      <strong>{profile?.branch || 'Not set'}</strong>
-                    </div>
-                    <div>
-                      <span>Handle</span>
-                      <strong>@{profile?.username || 'unset'}</strong>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bento-card">
-                <div className="home-section-head">
-                  <h3>Active Subjects (Sample Preview)</h3>
-                </div>
-                <div className="course-progress-list">
-                  {SAMPLE_COURSES.map((course) => (
-                    <div key={course.id} className="course-progress-row">
-                      <div className="course-progress-meta">
-                        <strong>{course.name}</strong>
-                        <span>{course.code} • {course.room}</span>
-                      </div>
-                      <div className="course-bar-wrap">
-                        <div className="course-bar">
-                          <span
-                            className={`course-fill tone-${course.tone}`}
-                            style={{ width: `${course.attendance}%` }}
-                          />
-                        </div>
-                        <strong>{course.attendance}%</strong>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              {faculty ? (
+                <FacultyAcademicPanel
+                  token={token}
+                  userId={profile?.userId}
+                  faculty={faculty}
+                  classes={workspace.facultyData.classes}
+                  sessions={workspace.facultyData.sessions}
+                  departmentStudents={workspace.facultyData.departmentStudents}
+                  departments={workspace.departments}
+                  semesters={workspace.semesters}
+                  onReload={reloadWorkspace}
+                />
+              ) : (
+                <StudentAcademicPanel
+                  token={token}
+                  userId={profile?.userId}
+                  student={student}
+                  departments={workspace.departments}
+                  semesters={workspace.semesters}
+                  classes={workspace.studentData.classes}
+                  summary={workspace.studentData.summary}
+                  history={workspace.studentData.history}
+                  overallPercent={summaryStats.percent}
+                  presentTotal={summaryStats.present}
+                  absentTotal={summaryStats.absent}
+                  onReload={reloadWorkspace}
+                />
+              )}
             </section>
           )}
 
@@ -535,7 +832,7 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                   <h2>
                     <span className="home-highlight">Timetable</span> &amp; Schedule
                   </h2>
-                  <p>Daily session schedule preview for {branchShort}</p>
+                  <p>Live weekly routine for {branchShort}</p>
                 </div>
                 <button type="button" className="home-back-chip" onClick={() => openTab('home')}>
                   <Icon name="chevronLeft" />
@@ -543,26 +840,19 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                 </button>
               </div>
 
-              <div className="home-classes-card">
-                <div className="home-classes-list">
-                  {CLASSES_TODAY.map((item) => (
-                    <div key={item.id} className="home-class-row">
-                      <span className={`class-track-dot ${item.statusType}`} aria-hidden="true" />
-                      <span className={`class-icon-box tone-${item.tone}`} aria-hidden="true">
-                        <Icon name={item.icon} />
-                      </span>
-                      <div className="class-meta">
-                        <strong>{item.title}</strong>
-                        <span>{item.time} • {item.room}</span>
-                      </div>
-                      <span className={`class-badge ${item.statusType}`}>
-                        {item.statusType === 'ongoing' && <span className="badge-dot" />}
-                        {item.status}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              {faculty ? (
+                <FacultyCalendarPanel
+                  token={token}
+                  classes={workspace.facultyData.classes}
+                  timetable={workspace.facultyData.timetable}
+                  onReload={reloadWorkspace}
+                />
+              ) : (
+                <StudentCalendarPanel
+                  student={student}
+                  timetable={workspace.studentData.timetable}
+                />
+              )}
             </section>
           )}
 
@@ -573,7 +863,7 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
                   <h2>
                     <span className="home-highlight">{collegeShort}</span> Community
                   </h2>
-                  <p>Your campus identity card and peer notice board</p>
+                  <p>Your campus identity card and peer visibility</p>
                 </div>
                 <button type="button" className="home-back-chip" onClick={() => openTab('home')}>
                   <Icon name="chevronLeft" />
@@ -625,6 +915,8 @@ export function HomePage({ token, profile, onProfileUpdated, onSignOut }) {
             <ProfileTab
               token={token}
               profile={profile}
+              student={student}
+              faculty={faculty}
               onProfileUpdated={onProfileUpdated}
               onSignOut={onSignOut}
             />

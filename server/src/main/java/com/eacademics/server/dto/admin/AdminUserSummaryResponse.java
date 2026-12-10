@@ -26,6 +26,7 @@ public record AdminUserSummaryResponse(
         boolean student,
         Long studentId,
         String studentRollNumber,
+        String studentRegistrationNumber,
         String studentBatchLabel,
         String studentDepartmentCode,
         StudentVerificationStatus studentVerificationStatus,

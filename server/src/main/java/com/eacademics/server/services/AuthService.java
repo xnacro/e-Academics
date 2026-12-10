@@ -9,6 +9,7 @@ import com.eacademics.server.repository.IdentityRepository;
 import com.eacademics.server.repository.PreferencesRepository;
 import com.eacademics.server.repository.ProfileRepository;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -55,27 +56,60 @@ public class AuthService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Account signInWithGoogle(String issuer, String subject, String email, boolean emailVerified,
                                     String displayName, String avatarUrl) {
-        // A first login has no identity row to lock yet. Serialize callbacks for the same
-        // Google subject until commit so the second callback sees the first one's insert.
+        String normalizedEmail = normalizeOptionalEmail(email);
+        // Serialize callbacks for both the Google subject and normalized email until commit
+        // so concurrent Google logins or email signups cannot race into duplicate accounts.
         jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))",
                 statement -> statement.setString(1, "google:" + subject), result -> { });
+        if (normalizedEmail != null) {
+            jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))",
+                    statement -> statement.setString(1, "email:" + normalizedEmail), result -> { });
+        }
 
-        Identity identity = identityRepository.findByIssuerAndProviderSubject(issuer, subject)
-                .orElseGet(() -> {
-                    Account account = provisionAccount(Account.fromGoogle(email, emailVerified, displayName), avatarUrl);
-                    return new Identity(account, "google", issuer, subject);
-                });
-        Account account = identity.getAccount();
-        requireActive(account);
-        if (identity.getId() != null) {
+        Identity identity = identityRepository.findByIssuerAndProviderSubject(issuer, subject).orElse(null);
+        Account account;
+        if (identity != null) {
+            account = identity.getAccount();
+            requireActive(account);
+            if (emailVerified) {
+                account.markEmailVerified();
+            }
             profileRepository.findById(account.getId())
                     .ifPresent(profile -> profile.updateAvatarFromProvider(avatarUrl));
+        } else {
+            Account existingByEmail = (emailVerified && normalizedEmail != null)
+                    ? accountRepository.findFirstByPrimaryEmailIgnoreCaseOrderByCreatedAtAsc(normalizedEmail).orElse(null)
+                    : null;
+            if (existingByEmail != null) {
+                account = existingByEmail;
+                requireActive(account);
+                account.markEmailVerified();
+                if ((account.getDisplayName() == null || account.getDisplayName().isBlank())
+                        && displayName != null && !displayName.isBlank()) {
+                    account.updateDisplayDetails(displayName.strip(), account.getUsername());
+                }
+                profileRepository.findById(account.getId())
+                        .ifPresent(profile -> profile.updateAvatarFromProvider(avatarUrl));
+            } else {
+                account = provisionAccount(Account.fromGoogle(normalizedEmail, emailVerified, displayName), avatarUrl);
+            }
+            identity = new Identity(account, "google", issuer, subject);
         }
+
         Instant now = Instant.now();
-        identity.recordAuthentication(now, email, emailVerified, displayName, avatarUrl);
+        identity.recordAuthentication(now, normalizedEmail != null ? normalizedEmail : email,
+                emailVerified, displayName, avatarUrl);
         identityRepository.save(identity);
         account.recordLogin(now);
         return account;
+    }
+
+    private static String normalizeOptionalEmail(String email) {
+        if (email == null) {
+            return null;
+        }
+        String trimmed = email.strip().toLowerCase(Locale.ROOT);
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     /** Call with issuer and subject from a validated Google ID token. */

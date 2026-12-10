@@ -173,7 +173,7 @@ export function UsersTab({
             <input
               className="adm-input"
               style={{ width: 240 }}
-              placeholder="Search email, name, roll, dept..."
+              placeholder="Search email, name, roll, reg no, dept..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -272,7 +272,14 @@ export function UsersTab({
                       <div>{u.collegeName || '—'}</div>
                       <div className="adm-muted">
                         {u.student
-                          ? `${u.studentRollNumber} · ${u.studentBatchLabel || ''} · ${u.studentDepartmentCode}`
+                          ? [
+                              u.studentRollNumber,
+                              u.studentRegistrationNumber ? `Reg ${u.studentRegistrationNumber}` : '',
+                              u.studentBatchLabel,
+                              u.studentDepartmentCode,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')
                           : u.branch || '—'}
                       </div>
                     </td>

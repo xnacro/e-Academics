@@ -25,7 +25,6 @@ import com.eacademics.server.repository.StudentVerificationLogRepository;
 import com.eacademics.server.repository.admin.AdminRepository;
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -97,10 +96,21 @@ public class StudentService {
 
         Department department = findActiveDepartment(request.departmentId());
         Semester semester = findActiveSemester(request.semesterId());
-        Student student = new Student(user, department, semester, request.rollNumber(), request.batchLabel());
+        Student student = new Student(
+                user,
+                department,
+                semester,
+                request.rollNumber(),
+                request.registrationNumber(),
+                request.batchLabel());
 
         if (studentRepository.existsByRollNumberIgnoreCase(student.getRollNumber())) {
             throw new DuplicateResourceException("Roll number already exists: " + student.getRollNumber());
+        }
+        if (student.getRegistrationNumber() != null
+                && studentRepository.existsByRegistrationNumberIgnoreCase(student.getRegistrationNumber())) {
+            throw new DuplicateResourceException(
+                    "Registration number already exists: " + student.getRegistrationNumber());
         }
 
         Student saved = studentRepository.saveAndFlush(student);
@@ -158,15 +168,17 @@ public class StudentService {
 
         Department department = findActiveDepartment(request.departmentId());
         Semester semester = findActiveSemester(request.semesterId());
-        String candidateRoll = request.rollNumber() == null
-                ? ""
-                : request.rollNumber().strip().toUpperCase(Locale.ROOT);
-        if (!candidateRoll.isEmpty() && studentRepository.existsByRollNumberIgnoreCaseAndIdNot(candidateRoll, id)) {
+        String candidateRoll = Student.normalizeRollNumber(request.rollNumber());
+        if (studentRepository.existsByRollNumberIgnoreCaseAndIdNot(candidateRoll, id)) {
             throw new DuplicateResourceException("Roll number already exists: " + candidateRoll);
+        }
+        String candidateReg = Student.normalizeRegistrationNumber(request.registrationNumber());
+        if (candidateReg != null && studentRepository.existsByRegistrationNumberIgnoreCaseAndIdNot(candidateReg, id)) {
+            throw new DuplicateResourceException("Registration number already exists: " + candidateReg);
         }
 
         StudentVerificationStatus fromStatus = student.getVerificationStatus();
-        student.updatePendingDetails(department, semester, request.rollNumber(), request.batchLabel());
+        student.updatePendingDetails(department, semester, candidateRoll, candidateReg, request.batchLabel());
         Student saved = studentRepository.saveAndFlush(student);
 
         if (fromStatus == StudentVerificationStatus.REJECTED) {

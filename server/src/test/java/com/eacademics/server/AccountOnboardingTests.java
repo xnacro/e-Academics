@@ -21,7 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @TestPropertySource(properties = {
-        "JWT_SECRET_BASE64=ZWNhbXB1cy10ZXN0LWp3dC1zZWNyZXQta2V5LTMyYnk="
+        "JWT_SECRET_BASE64=ZWNhbXB1cy10ZXN0LWp3dC1zZWNyZXQta2V5LTMyYnk=",
+        "spring.datasource.hikari.maximum-pool-size=2",
+        "spring.datasource.hikari.minimum-idle=1"
 })
 @Transactional
 class AccountOnboardingTests {
@@ -57,7 +59,10 @@ class AccountOnboardingTests {
         UUID userId = UUID.fromString(jwt.getSubject());
 
         ProfileView profile = created.profile();
+        assertEquals(userId, profile.userId());
         assertEquals(email.toLowerCase(), profile.email());
+        assertNull(accountAccess.campusContext(userId).faculty());
+        assertNull(accountAccess.campusContext(userId).student());
         assertFalse(profile.emailVerified());
         assertEquals("Prince Kumar", profile.displayName());
         assertEquals(handle, profile.username());
@@ -125,5 +130,67 @@ class AccountOnboardingTests {
         assertEquals("+919876501234", completed.phoneNumber());
         assertEquals("Information Technology", completed.branch());
         assertNull(completed.collegeName());
+    }
+
+    @Test
+    void googleSignInLinksToExistingEmailAccountAndVerifiesEmailAndAvatar() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String email = "link." + suffix + "@example.com";
+        String handle = "link_" + suffix;
+
+        AuthResult registered = accountAccess.register(
+                email,
+                "strong-password-123",
+                new Details(
+                        "Existing Student",
+                        handle,
+                        "+919811122233",
+                        "GEC Jamui",
+                        "CSE (AI & ML)",
+                        "Batch 2025"));
+        UUID originalId = UUID.fromString(jwtDecoder.decode(registered.accessToken()).getSubject());
+        assertFalse(registered.profile().emailVerified());
+        assertNull(registered.profile().avatarUrl());
+
+        Account linked = authService.signInWithGoogle(
+                "https://accounts.google.com",
+                "sub-link-" + suffix,
+                "Link." + suffix + "@Example.com",
+                true,
+                "Google Display Name",
+                "https://lh3.googleusercontent.com/linked-avatar.png");
+
+        assertEquals(originalId, linked.getId());
+        ProfileView afterGoogle = accountAccess.details(originalId);
+        assertTrue(afterGoogle.emailVerified());
+        assertEquals("https://lh3.googleusercontent.com/linked-avatar.png", afterGoogle.avatarUrl());
+        assertEquals("Existing Student", afterGoogle.displayName());
+        assertEquals(handle, afterGoogle.username());
+
+        AuthResult passwordAgain = accountAccess.login(email, "strong-password-123");
+        assertTrue(passwordAgain.profile().emailVerified());
+        assertEquals("https://lh3.googleusercontent.com/linked-avatar.png", passwordAgain.profile().avatarUrl());
+    }
+
+    @Test
+    void emailRegistrationRejectsEmailAlreadyUsedByGoogleAccount() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String email = "gfirst." + suffix + "@example.com";
+
+        authService.signInWithGoogle(
+                "https://accounts.google.com",
+                "sub-first-" + suffix,
+                email,
+                true,
+                "Google First",
+                "https://lh3.googleusercontent.com/first.png");
+
+        AccountRequestException conflict = assertThrows(AccountRequestException.class, () ->
+                accountAccess.register(
+                        email,
+                        "strong-password-123",
+                        new Details("Second Try", "gfirst_" + suffix, "+919811122244", null, null, null)));
+        assertEquals(HttpStatus.CONFLICT, conflict.status());
+        assertEquals("EMAIL_IN_USE", conflict.code());
     }
 }

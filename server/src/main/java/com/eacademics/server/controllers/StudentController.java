@@ -1,5 +1,6 @@
 package com.eacademics.server.controllers;
 
+import com.eacademics.server.config.SecurityConfig;
 import com.eacademics.server.dto.CreateStudentRequest;
 import com.eacademics.server.dto.StudentResponse;
 import com.eacademics.server.dto.StudentVerificationLogResponse;
@@ -35,7 +36,10 @@ public class StudentController {
     }
 
     @PostMapping
-    public ResponseEntity<StudentResponse> submitEnrollment(@Valid @RequestBody CreateStudentRequest request) {
+    public ResponseEntity<StudentResponse> submitEnrollment(
+            @Valid @RequestBody CreateStudentRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        SecurityConfig.requireSelfOrElevated(jwt, request.userId());
         StudentResponse created = studentService.submitEnrollment(request);
         return ResponseEntity.created(URI.create("/api/students/" + created.id())).body(created);
     }
@@ -50,19 +54,25 @@ public class StudentController {
     }
 
     @GetMapping("/{id}")
-    public StudentResponse getStudent(@PathVariable Long id) {
-        return studentService.getById(id);
+    public StudentResponse getStudent(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        StudentResponse student = studentService.getById(id);
+        SecurityConfig.requireSelfOrElevated(jwt, student.userId());
+        return student;
     }
 
     @GetMapping("/by-user/{userId}")
-    public StudentResponse getStudentByUser(@PathVariable UUID userId) {
+    public StudentResponse getStudentByUser(@PathVariable UUID userId, @AuthenticationPrincipal Jwt jwt) {
+        SecurityConfig.requireSelfOrElevated(jwt, userId);
         return studentService.getByUserId(userId);
     }
 
     @PutMapping("/{id}")
     public StudentResponse updatePending(
             @PathVariable Long id,
-            @Valid @RequestBody UpdateStudentRequest request) {
+            @Valid @RequestBody UpdateStudentRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        StudentResponse existing = studentService.getById(id);
+        SecurityConfig.requireSelfOrElevated(jwt, existing.userId());
         return studentService.updatePending(id, request);
     }
 

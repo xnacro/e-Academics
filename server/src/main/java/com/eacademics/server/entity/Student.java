@@ -28,6 +28,7 @@ import org.hibernate.generator.EventType;
 public class Student {
 
     private static final Pattern ROLL_FORMAT = Pattern.compile("[A-Z0-9][A-Z0-9_-]{1,29}");
+    private static final Pattern REGISTRATION_FORMAT = Pattern.compile("[A-Z0-9][A-Z0-9_-]{1,39}");
     private static final Pattern BATCH_FORMAT = Pattern.compile("[0-9]{4}-[0-9]{4}");
 
     @Id
@@ -48,6 +49,9 @@ public class Student {
 
     @Column(name = "roll_number", nullable = false, unique = true, length = 30)
     private String rollNumber;
+
+    @Column(name = "registration_number", length = 40)
+    private String registrationNumber;
 
     @Column(name = "batch_label", nullable = false, length = 20)
     private String batchLabel;
@@ -86,20 +90,42 @@ public class Student {
     }
 
     public Student(Account user, Department department, Semester semester, String rollNumber, String batchLabel) {
+        this(user, department, semester, rollNumber, null, batchLabel);
+    }
+
+    public Student(
+            Account user,
+            Department department,
+            Semester semester,
+            String rollNumber,
+            String registrationNumber,
+            String batchLabel) {
         this.user = Objects.requireNonNull(user, "User account is required");
         this.department = Objects.requireNonNull(department, "Department is required");
         this.semester = Objects.requireNonNull(semester, "Semester is required");
         this.rollNumber = normalizeRollNumber(rollNumber);
+        this.registrationNumber = normalizeRegistrationNumber(registrationNumber);
         this.batchLabel = normalizeBatchLabel(batchLabel);
     }
 
     public void updatePendingDetails(Department department, Semester semester, String rollNumber, String batchLabel) {
+        updatePendingDetails(department, semester, rollNumber, this.registrationNumber, batchLabel);
+    }
+
+    public void updatePendingDetails(
+            Department department,
+            Semester semester,
+            String rollNumber,
+            String registrationNumber,
+            String batchLabel) {
         if (this.verificationStatus == StudentVerificationStatus.VERIFIED) {
-            throw new IllegalArgumentException("Verified student department and roll number are permanently locked");
+            throw new IllegalArgumentException(
+                    "Verified student department, roll number, and registration number are permanently locked");
         }
         this.department = Objects.requireNonNull(department, "Department is required");
         this.semester = Objects.requireNonNull(semester, "Semester is required");
         this.rollNumber = normalizeRollNumber(rollNumber);
+        this.registrationNumber = normalizeRegistrationNumber(registrationNumber);
         this.batchLabel = normalizeBatchLabel(batchLabel);
         if (this.verificationStatus == StudentVerificationStatus.REJECTED) {
             this.verificationStatus = StudentVerificationStatus.PENDING;
@@ -181,6 +207,10 @@ public class Student {
         return rollNumber;
     }
 
+    public String getRegistrationNumber() {
+        return registrationNumber;
+    }
+
     public String getBatchLabel() {
         return batchLabel;
     }
@@ -217,7 +247,7 @@ public class Student {
         return updatedAt;
     }
 
-    private static String normalizeRollNumber(String rollNumber) {
+    public static String normalizeRollNumber(String rollNumber) {
         if (rollNumber == null) {
             throw new IllegalArgumentException("Roll number is required");
         }
@@ -225,6 +255,22 @@ public class Student {
         if (!ROLL_FORMAT.matcher(normalized).matches()) {
             throw new IllegalArgumentException(
                     "Roll number must be 2-30 characters (A-Z, 0-9, _ or -) starting with a letter or digit");
+        }
+        return normalized;
+    }
+
+    public static String normalizeRegistrationNumber(String registrationNumber) {
+        if (registrationNumber == null) {
+            return null;
+        }
+        String trimmed = registrationNumber.strip();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        String normalized = trimmed.toUpperCase(Locale.ROOT);
+        if (!REGISTRATION_FORMAT.matcher(normalized).matches()) {
+            throw new IllegalArgumentException(
+                    "Registration number must be 2-40 characters (A-Z, 0-9, _ or -) starting with a letter or digit");
         }
         return normalized;
     }

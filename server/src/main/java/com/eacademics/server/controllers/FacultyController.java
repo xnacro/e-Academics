@@ -1,5 +1,6 @@
 package com.eacademics.server.controllers;
 
+import com.eacademics.server.config.SecurityConfig;
 import com.eacademics.server.dto.CreateFacultyRequest;
 import com.eacademics.server.dto.FacultyResponse;
 import com.eacademics.server.dto.FacultyStatusRequest;
@@ -61,7 +62,8 @@ public class FacultyController {
     }
 
     @GetMapping("/by-user/{userId}")
-    public FacultyResponse getByUserId(@PathVariable UUID userId) {
+    public FacultyResponse getByUserId(@PathVariable UUID userId, @AuthenticationPrincipal Jwt jwt) {
+        SecurityConfig.requireSelfOrElevated(jwt, userId);
         return facultyService.getByUserId(userId);
     }
 

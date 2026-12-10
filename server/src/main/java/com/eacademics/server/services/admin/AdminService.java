@@ -419,6 +419,7 @@ public class AdminService {
                 student != null,
                 student == null ? null : student.getId(),
                 student == null ? null : student.getRollNumber(),
+                student == null ? null : student.getRegistrationNumber(),
                 student == null ? null : student.getBatchLabel(),
                 student == null ? null : student.getDepartment().getCode(),
                 student == null ? null : student.getVerificationStatus(),
@@ -448,6 +449,7 @@ public class AdminService {
                 || contains(u.username(), q)
                 || contains(u.displayName(), q)
                 || contains(u.studentRollNumber(), q)
+                || contains(u.studentRegistrationNumber(), q)
                 || contains(u.collegeName(), q)
                 || contains(u.branch(), q)
                 || contains(u.facultyDepartmentCode(), q)

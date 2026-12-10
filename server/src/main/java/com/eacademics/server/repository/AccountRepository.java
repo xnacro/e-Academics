@@ -14,5 +14,7 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
 
     Optional<Account> findByPrimaryEmailIgnoreCase(String primaryEmail);
 
+    Optional<Account> findFirstByPrimaryEmailIgnoreCaseOrderByCreatedAtAsc(String primaryEmail);
+
     List<Account> findAllByOrderByCreatedAtDesc();
 }

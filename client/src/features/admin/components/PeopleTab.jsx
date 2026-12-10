@@ -231,7 +231,7 @@ export function PeopleTab({
           <table className="adm-table">
             <thead>
               <tr>
-                <th>Roll / Batch</th>
+                <th>Roll / Reg No / Batch</th>
                 <th>Student</th>
                 <th>Department / Sem</th>
                 <th>Verification</th>
@@ -250,6 +250,9 @@ export function PeopleTab({
                   <tr key={s.id}>
                     <td>
                       <div className="adm-mono"><strong>{s.rollNumber}</strong></div>
+                      {s.registrationNumber && (
+                        <div className="adm-muted adm-mono">Reg: {s.registrationNumber}</div>
+                      )}
                       <div className="adm-muted">{s.batchLabel}</div>
                     </td>
                     <td>
@@ -343,7 +346,8 @@ export function PeopleTab({
               </button>
             </div>
             <p className="adm-muted">
-              Student: <strong>{reviewTarget.displayName}</strong> ({reviewTarget.rollNumber} · {reviewTarget.departmentCode})
+              Student: <strong>{reviewTarget.displayName}</strong> ({reviewTarget.rollNumber}
+              {reviewTarget.registrationNumber ? ` · Reg: ${reviewTarget.registrationNumber}` : ''} · {reviewTarget.departmentCode})
             </p>
             <form onSubmit={submitReview} className="adm-field" style={{ gap: 10 }}>
               <div className="adm-field">

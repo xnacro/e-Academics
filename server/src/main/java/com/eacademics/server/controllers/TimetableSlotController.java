@@ -1,5 +1,6 @@
 package com.eacademics.server.controllers;
 
+import com.eacademics.server.config.SecurityConfig;
 import com.eacademics.server.dto.CreateTimetableSlotRequest;
 import com.eacademics.server.dto.TimetableSlotResponse;
 import com.eacademics.server.dto.TimetableSlotStatusRequest;
@@ -11,6 +12,8 @@ import java.time.DayOfWeek;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -69,7 +72,9 @@ public class TimetableSlotController {
     @GetMapping("/for-student/{userId}")
     public List<TimetableSlotResponse> studentRoutine(
             @PathVariable UUID userId,
-            @RequestParam(required = false) DayOfWeek dayOfWeek) {
+            @RequestParam(required = false) DayOfWeek dayOfWeek,
+            @AuthenticationPrincipal Jwt jwt) {
+        SecurityConfig.requireSelfOrElevated(jwt, userId);
         return timetableSlotService.getRoutineForStudent(userId, dayOfWeek);
     }
 }
