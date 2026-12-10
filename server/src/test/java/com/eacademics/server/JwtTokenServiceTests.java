@@ -32,7 +32,7 @@ class JwtTokenServiceTests {
     }
 
     @Test
-    void defaultsCampusTokenToFifteenDaysAndAdminTokenToThirtyMinutes() {
+    void defaultsCampusTokenToFifteenDaysAndAdminTokenToEightHours() {
         JwtTokenService service = new JwtTokenService(new NimbusJwtEncoder(new ImmutableSecret<>(TEST_KEY)));
 
         Account account = new Account("student@example.com", "Student User");
@@ -45,8 +45,8 @@ class JwtTokenServiceTests {
         ReflectionTestUtils.setField(admin, "id", UUID.randomUUID());
 
         Jwt adminJwt = decode(service.issueAdminToken(admin));
-        assertEquals(Duration.ofMinutes(30), Duration.between(adminJwt.getIssuedAt(), adminJwt.getExpiresAt()));
-        assertEquals(1800L, service.getAdminTokenLifetimeSeconds());
+        assertEquals(Duration.ofHours(8), Duration.between(adminJwt.getIssuedAt(), adminJwt.getExpiresAt()));
+        assertEquals(28800L, service.getAdminTokenLifetimeSeconds());
     }
 
     @Test

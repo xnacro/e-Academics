@@ -16,23 +16,33 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtTokenService {
     private static final Duration DEFAULT_CAMPUS_LIFETIME = Duration.ofDays(15);
-    private static final Duration ADMIN_LIFETIME = Duration.ofMinutes(30);
+    private static final Duration DEFAULT_ADMIN_LIFETIME = Duration.ofHours(8);
     private final JwtEncoder encoder;
     private final Duration campusLifetime;
+    private final Duration adminLifetime;
 
     @Autowired
     public JwtTokenService(
             JwtEncoder encoder,
-            @Value("${app.auth.campus-token-ttl:15d}") Duration campusLifetime) {
+            @Value("${app.auth.campus-token-ttl:15d}") Duration campusLifetime,
+            @Value("${app.auth.admin-token-ttl:8h}") Duration adminLifetime) {
         if (campusLifetime == null || campusLifetime.isZero() || campusLifetime.isNegative()) {
             throw new IllegalArgumentException("Campus token TTL must be positive");
         }
+        if (adminLifetime == null || adminLifetime.isZero() || adminLifetime.isNegative()) {
+            throw new IllegalArgumentException("Admin token TTL must be positive");
+        }
         this.encoder = encoder;
         this.campusLifetime = campusLifetime;
+        this.adminLifetime = adminLifetime;
+    }
+
+    public JwtTokenService(JwtEncoder encoder, Duration campusLifetime) {
+        this(encoder, campusLifetime, DEFAULT_ADMIN_LIFETIME);
     }
 
     public JwtTokenService(JwtEncoder encoder) {
-        this(encoder, DEFAULT_CAMPUS_LIFETIME);
+        this(encoder, DEFAULT_CAMPUS_LIFETIME, DEFAULT_ADMIN_LIFETIME);
     }
 
     // Called by the trusted login handler after account provisioning commits.
@@ -66,13 +76,13 @@ public class JwtTokenService {
                 .claim("token_type", "ADMIN")
                 .claim("super_admin", admin.isSuperAdmin())
                 .issuedAt(now)
-                .expiresAt(now.plus(ADMIN_LIFETIME))
+                .expiresAt(now.plus(adminLifetime))
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 
     public long getAdminTokenLifetimeSeconds() {
-        return ADMIN_LIFETIME.toSeconds();
+        return adminLifetime.toSeconds();
     }
 }

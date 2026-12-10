@@ -38,16 +38,20 @@ function writeStorage(storage, key, token) {
 
 function AdminRoutes() {
   const [adminSession, setAdminSession] = useState(() => {
-    const saved = readStorage(sessionStorage, ADMIN_TOKEN_STORAGE_KEY)
+    const saved =
+      readStorage(localStorage, ADMIN_TOKEN_STORAGE_KEY) ||
+      readStorage(sessionStorage, ADMIN_TOKEN_STORAGE_KEY)
     return saved ? { token: saved, initialAccess: null } : null
   })
 
   function handleAdminLogin(auth) {
-    writeStorage(sessionStorage, ADMIN_TOKEN_STORAGE_KEY, auth.accessToken)
+    writeStorage(localStorage, ADMIN_TOKEN_STORAGE_KEY, auth.accessToken)
+    writeStorage(sessionStorage, ADMIN_TOKEN_STORAGE_KEY, '')
     setAdminSession({ token: auth.accessToken, initialAccess: auth.admin || null })
   }
 
   function handleAdminSignOut() {
+    writeStorage(localStorage, ADMIN_TOKEN_STORAGE_KEY, '')
     writeStorage(sessionStorage, ADMIN_TOKEN_STORAGE_KEY, '')
     setAdminSession(null)
   }
@@ -73,25 +77,53 @@ function CampusRoutes() {
     const savedToken = !hasCallback
       ? (readStorage(localStorage, TOKEN_STORAGE_KEY) || readStorage(sessionStorage, TOKEN_STORAGE_KEY))
       : ''
-    return savedToken ? { status: 'loading', token: savedToken, profile: null } : { status: 'none' }
+    return savedToken
+      ? { status: 'loading', token: savedToken, profile: null, attempt: 0 }
+      : { status: 'none' }
   })
 
   useEffect(() => {
     if (restored.status !== 'loading' || !restored.token) return
     let active = true
+    let retryTimer = null
     loadProfile(restored.token)
       .then(profile => {
         writeStorage(localStorage, TOKEN_STORAGE_KEY, restored.token)
         writeStorage(sessionStorage, TOKEN_STORAGE_KEY, '')
         if (active) setRestored({ status: 'ready', token: restored.token, profile })
       })
-      .catch(() => {
-        writeStorage(localStorage, TOKEN_STORAGE_KEY, '')
-        writeStorage(sessionStorage, TOKEN_STORAGE_KEY, '')
-        if (active) setRestored({ status: 'none' })
+      .catch((err) => {
+        if (!active) return
+        if (err?.status === 401 || err?.status === 403) {
+          writeStorage(localStorage, TOKEN_STORAGE_KEY, '')
+          writeStorage(sessionStorage, TOKEN_STORAGE_KEY, '')
+          setRestored({ status: 'none' })
+          return
+        }
+        if ((restored.attempt || 0) < 1) {
+          retryTimer = setTimeout(() => {
+            if (active) {
+              setRestored({
+                status: 'loading',
+                token: restored.token,
+                profile: null,
+                attempt: (restored.attempt || 0) + 1,
+              })
+            }
+          }, 1500)
+          return
+        }
+        setRestored({
+          status: 'error',
+          token: restored.token,
+          message: err?.message || 'Unable to reach E-Academics right now.',
+        })
       })
-    return () => { active = false }
-  }, [restored.status, restored.token])
+    return () => {
+      active = false
+      if (retryTimer) clearTimeout(retryTimer)
+    }
+  }, [restored.status, restored.token, restored.attempt])
 
   useEffect(() => {
     if (session.status === 'ready' && session.token) {
@@ -168,7 +200,25 @@ function CampusRoutes() {
   if (restored.status === 'loading') {
     return <AuthLayout mode="login">
       <div className="screen flow" role="status">
-        <p>Loading your workspace…</p>
+        <p>{restored.attempt > 0 ? 'Waking up campus server…' : 'Loading your workspace…'}</p>
+      </div>
+    </AuthLayout>
+  }
+
+  if (restored.status === 'error') {
+    return <AuthLayout mode="login">
+      <div className="screen flow" aria-live="polite">
+        <h2>Reconnecting to E-Academics</h2>
+        <p>{restored.message}</p>
+        <button
+          className="action primary"
+          onClick={() =>
+            setRestored({ status: 'loading', token: restored.token, profile: null, attempt: 1 })
+          }
+        >
+          Try again
+        </button>
+        <button className="text-action" onClick={leave}>Sign out</button>
       </div>
     </AuthLayout>
   }

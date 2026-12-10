@@ -216,10 +216,12 @@ export function PeopleTab({
                             ? 'adm-badge-green'
                             : f.verificationStatus === 'PENDING'
                               ? 'adm-badge-amber'
-                              : 'adm-badge-red'
+                              : f.verificationStatus === 'REJECTED'
+                                ? 'adm-badge-red'
+                                : 'adm-badge-gray'
                         }`}
                       >
-                        {f.verificationStatus || 'VERIFIED'}
+                        {f.verificationStatus || 'UNKNOWN'}
                       </span>
                       {(f.verifiedByName || f.assignedByName) && (
                         <div className="adm-muted" style={{ fontSize: 11 }}>

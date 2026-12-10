@@ -357,11 +357,16 @@ class AdminWorkflowTests {
                         .content("{\"approved\":true,\"remarks\":\"Self\"}"))
                 .andExpect(status().isForbidden());
 
-        // Admin Overview reflects pendingFaculty notification count, and Admin approves it.
+        // Admin Overview and Faculty list both reflect the pending request before approval.
         mockMvc.perform(get("/api/admin/overview")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pendingFaculty").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
+        mockMvc.perform(get("/api/faculty?activeOnly=false")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id==" + facultyId + ")].verificationStatus").value("PENDING"));
 
         mockMvc.perform(patch("/api/admin/faculty/" + facultyId + "/verify")
                         .header("Authorization", "Bearer " + adminToken)

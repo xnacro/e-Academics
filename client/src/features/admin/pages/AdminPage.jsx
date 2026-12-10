@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getAuditLogs,
   getCallerAccess,
@@ -93,6 +93,11 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
   }, [token])
 
   const [reloadNonce, setReloadNonce] = useState(0)
+  const onSignOutRef = useRef(onSignOut)
+
+  useEffect(() => {
+    onSignOutRef.current = onSignOut
+  }, [onSignOut])
 
   useEffect(() => {
     let active = true
@@ -105,6 +110,10 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
         await loadWorkspaceData(Boolean(me.superAdmin))
       } catch (err) {
         if (active) {
+          if (err?.status === 401) {
+            onSignOutRef.current()
+            return
+          }
           setAccessError(err.message || 'Unable to load admin console.')
         }
       } finally {

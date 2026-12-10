@@ -10,6 +10,7 @@ import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.StudentRepository;
 import com.eacademics.server.repository.admin.AdminRepository;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import jakarta.servlet.DispatcherType;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -274,6 +275,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**"))
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/account/login", "/api/account/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/account/username-available").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
