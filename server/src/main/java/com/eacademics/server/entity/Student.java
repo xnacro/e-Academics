@@ -1,5 +1,6 @@
 package com.eacademics.server.entity;
 
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -59,6 +60,10 @@ public class Student {
     @JoinColumn(name = "verified_by_user_id")
     private Account verifiedBy;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "verified_by_admin_id")
+    private Admin verifiedByAdmin;
+
     @Column(name = "verified_at")
     private Instant verifiedAt;
 
@@ -99,6 +104,7 @@ public class Student {
         if (this.verificationStatus == StudentVerificationStatus.REJECTED) {
             this.verificationStatus = StudentVerificationStatus.PENDING;
             this.verifiedBy = null;
+            this.verifiedByAdmin = null;
             this.verifiedAt = null;
         }
     }
@@ -109,6 +115,17 @@ public class Student {
         }
         this.verificationStatus = StudentVerificationStatus.VERIFIED;
         this.verifiedBy = Objects.requireNonNull(verifier, "Verifier account is required");
+        this.verifiedByAdmin = null;
+        this.verifiedAt = Objects.requireNonNull(verifiedAt, "Verification timestamp is required");
+    }
+
+    public void verifyByAdmin(Admin verifier, Instant verifiedAt) {
+        if (this.verificationStatus == StudentVerificationStatus.VERIFIED) {
+            throw new IllegalArgumentException("Student is already permanently verified");
+        }
+        this.verificationStatus = StudentVerificationStatus.VERIFIED;
+        this.verifiedBy = null;
+        this.verifiedByAdmin = Objects.requireNonNull(verifier, "Verifier admin is required");
         this.verifiedAt = Objects.requireNonNull(verifiedAt, "Verification timestamp is required");
     }
 
@@ -118,6 +135,17 @@ public class Student {
         }
         this.verificationStatus = StudentVerificationStatus.REJECTED;
         this.verifiedBy = Objects.requireNonNull(reviewer, "Reviewer account is required");
+        this.verifiedByAdmin = null;
+        this.verifiedAt = Objects.requireNonNull(reviewedAt, "Review timestamp is required");
+    }
+
+    public void rejectByAdmin(Admin reviewer, Instant reviewedAt) {
+        if (this.verificationStatus == StudentVerificationStatus.VERIFIED) {
+            throw new IllegalArgumentException("Verified students cannot be rejected or unverified");
+        }
+        this.verificationStatus = StudentVerificationStatus.REJECTED;
+        this.verifiedBy = null;
+        this.verifiedByAdmin = Objects.requireNonNull(reviewer, "Reviewer admin is required");
         this.verifiedAt = Objects.requireNonNull(reviewedAt, "Review timestamp is required");
     }
 
@@ -163,6 +191,10 @@ public class Student {
 
     public Account getVerifiedBy() {
         return verifiedBy;
+    }
+
+    public Admin getVerifiedByAdmin() {
+        return verifiedByAdmin;
     }
 
     public Instant getVerifiedAt() {

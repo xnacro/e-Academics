@@ -7,12 +7,14 @@ import com.eacademics.server.dto.UpdateFacultyRequest;
 import com.eacademics.server.entity.Account;
 import com.eacademics.server.entity.Department;
 import com.eacademics.server.entity.Faculty;
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.exception.DuplicateResourceException;
 import com.eacademics.server.exception.ResourceNotFoundException;
 import com.eacademics.server.repository.AccountRepository;
 import com.eacademics.server.repository.DepartmentRepository;
 import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.StudentRepository;
+import com.eacademics.server.repository.admin.AdminRepository;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -27,20 +29,28 @@ public class FacultyService {
     private final StudentRepository studentRepository;
     private final AccountRepository accountRepository;
     private final DepartmentRepository departmentRepository;
+    private final AdminRepository adminRepository;
 
     public FacultyService(
             FacultyRepository facultyRepository,
             StudentRepository studentRepository,
             AccountRepository accountRepository,
-            DepartmentRepository departmentRepository) {
+            DepartmentRepository departmentRepository,
+            AdminRepository adminRepository) {
         this.facultyRepository = facultyRepository;
         this.studentRepository = studentRepository;
         this.accountRepository = accountRepository;
         this.departmentRepository = departmentRepository;
+        this.adminRepository = adminRepository;
     }
 
     @Transactional
     public FacultyResponse create(CreateFacultyRequest request) {
+        return create(request, null);
+    }
+
+    @Transactional
+    public FacultyResponse create(CreateFacultyRequest request, UUID actorAdminId) {
         Objects.requireNonNull(request, "CreateFacultyRequest is required");
         Account user = accountRepository.findById(request.userId())
                 .orElseThrow(() -> new ResourceNotFoundException("User account not found with id: " + request.userId()));
@@ -49,9 +59,14 @@ public class FacultyService {
         }
 
         Department department = findActiveDepartment(request.departmentId());
-        Account assignedBy = resolveAssignedBy(request.assignedByUserId());
-
-        Faculty faculty = new Faculty(user, department, request.employeeCode(), request.designation(), assignedBy);
+        Faculty faculty;
+        if (actorAdminId != null) {
+            Admin assignedByAdmin = resolveAssignedByAdmin(actorAdminId);
+            faculty = new Faculty(user, department, request.employeeCode(), request.designation(), assignedByAdmin);
+        } else {
+            Account assignedBy = resolveAssignedBy(request.assignedByUserId());
+            faculty = new Faculty(user, department, request.employeeCode(), request.designation(), assignedBy);
+        }
 
         if (studentRepository.existsByUserId(user.getId())) {
             throw new DuplicateResourceException("Account is already enrolled as a student and cannot be assigned faculty");
@@ -138,6 +153,15 @@ public class FacultyService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Assigning admin account not found with id: " + assignedByUserId));
         if (admin.getAccountStatus() != Account.Status.ACTIVE) {
+            throw new IllegalArgumentException("Assigning admin account is not active");
+        }
+        return admin;
+    }
+
+    private Admin resolveAssignedByAdmin(UUID actorAdminId) {
+        Admin admin = adminRepository.findById(actorAdminId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assigning admin not found with id: " + actorAdminId));
+        if (!admin.isActive()) {
             throw new IllegalArgumentException("Assigning admin account is not active");
         }
         return admin;

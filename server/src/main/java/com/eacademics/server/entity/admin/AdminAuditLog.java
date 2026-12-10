@@ -1,4 +1,4 @@
-package com.eacademics.server.entity;
+package com.eacademics.server.entity.admin;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -14,6 +14,9 @@ import java.util.Locale;
 import org.hibernate.annotations.Generated;
 import org.hibernate.generator.EventType;
 
+/**
+ * Audit trail entry recorded for administrative actions in the Admin Console.
+ */
 @Entity
 @Table(schema = "admin", name = "audit_logs")
 public class AdminAuditLog {
@@ -23,8 +26,8 @@ public class AdminAuditLog {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "actor_user_id", nullable = false)
-    private Account actor;
+    @JoinColumn(name = "actor_admin_id", nullable = false)
+    private Admin actor;
 
     @Column(name = "action", nullable = false, length = 50)
     private String action;
@@ -46,13 +49,13 @@ public class AdminAuditLog {
     }
 
     public AdminAuditLog(
-            Account actor,
+            Admin actor,
             String action,
             String targetType,
             String targetId,
             String summary) {
         if (actor == null) {
-            throw new IllegalArgumentException("Actor account is required for audit log");
+            throw new IllegalArgumentException("Actor admin is required for audit log");
         }
         this.actor = actor;
         this.action = normalizeRequiredUpper(action, 50, "Audit action");
@@ -65,7 +68,7 @@ public class AdminAuditLog {
         return id;
     }
 
-    public Account getActor() {
+    public Admin getActor() {
         return actor;
     }
 
@@ -90,29 +93,22 @@ public class AdminAuditLog {
     }
 
     private static String normalizeRequiredUpper(String raw, int maxLen, String label) {
-        String trimmed = normalizeRequiredRaw(raw, maxLen, label);
-        return trimmed.toUpperCase(Locale.ROOT);
+        return normalizeRequiredRaw(raw, maxLen, label).toUpperCase(Locale.ROOT);
     }
 
     private static String normalizeRequiredRaw(String raw, int maxLen, String label) {
         if (raw == null || raw.isBlank()) {
             throw new IllegalArgumentException(label + " is required");
         }
-        String collapsed = raw.trim().replaceAll("\\s+", " ");
-        if (collapsed.length() > maxLen) {
-            throw new IllegalArgumentException(label + " cannot exceed " + maxLen + " characters");
-        }
-        return collapsed;
+        String trimmed = raw.trim();
+        return trimmed.length() > maxLen ? trimmed.substring(0, maxLen) : trimmed;
     }
 
     private static String normalizeSummary(String raw) {
-        if (raw == null) {
+        if (raw == null || raw.isBlank()) {
             return null;
         }
-        String collapsed = raw.trim().replaceAll("\\s+", " ");
-        if (collapsed.isEmpty()) {
-            return null;
-        }
-        return collapsed.length() > 300 ? collapsed.substring(0, 300) : collapsed;
+        String trimmed = raw.trim();
+        return trimmed.length() > 300 ? trimmed.substring(0, 300) : trimmed;
     }
 }

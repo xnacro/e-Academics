@@ -4,17 +4,18 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import com.eacademics.server.dto.AdminStatusRequest;
-import com.eacademics.server.dto.GrantAdminRequest;
-import com.eacademics.server.dto.ToggleCrRequest;
+import com.eacademics.server.dto.admin.AdminAuthResponse;
+import com.eacademics.server.dto.admin.AdminLoginRequest;
+import com.eacademics.server.dto.admin.AdminStatusRequest;
+import com.eacademics.server.dto.admin.GrantAdminRequest;
+import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
+import com.eacademics.server.dto.admin.ToggleCrRequest;
 import com.eacademics.server.entity.Account;
-import com.eacademics.server.entity.Admin;
 import com.eacademics.server.entity.Student;
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.repository.AcademicYearRepository;
 import com.eacademics.server.repository.AccountRepository;
-import com.eacademics.server.repository.AdminAuditLogRepository;
-import com.eacademics.server.repository.AdminRepository;
 import com.eacademics.server.repository.AttendanceSessionRepository;
 import com.eacademics.server.repository.DepartmentRepository;
 import com.eacademics.server.repository.FacultyClassRepository;
@@ -22,9 +23,12 @@ import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.ProfileRepository;
 import com.eacademics.server.repository.SemesterRepository;
 import com.eacademics.server.repository.StudentRepository;
-import com.eacademics.server.services.AdminService;
+import com.eacademics.server.repository.admin.AdminAuditLogRepository;
+import com.eacademics.server.repository.admin.AdminRepository;
 import com.eacademics.server.services.AuthService;
 import com.eacademics.server.services.JwtTokenService;
+import com.eacademics.server.services.admin.AdminAuthService;
+import com.eacademics.server.services.admin.AdminService;
 import jakarta.servlet.Filter;
 import java.time.Instant;
 import java.util.Optional;
@@ -35,6 +39,9 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -63,6 +70,9 @@ class AdminWorkflowTests {
     private AuthService authService;
 
     @Autowired
+    private AdminAuthService adminAuthService;
+
+    @Autowired
     private JwtTokenService jwtTokenService;
 
     @Autowired
@@ -71,6 +81,7 @@ class AdminWorkflowTests {
     @Autowired
     private AccountRepository accountRepository;
 
+    private final Pbkdf2PasswordEncoder passwordEncoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -81,55 +92,112 @@ class AdminWorkflowTests {
     }
 
     @Test
-    void rbacEnforcesAdminRoleAndAllowsCorsAcrossApiEndpoints() throws Exception {
+    void isolatedAdminAndCampusTokensEnforceStrictPrivilegeBoundaries() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        Account regularUser = authService.createAccount("regular." + suffix + "@example.com", "Regular User");
-        Account adminUser = authService.createAccount("admin." + suffix + "@example.com", "Campus Admin");
+        String sharedEmail = "shared." + suffix + "@example.com";
+
+        Account campusUser = authService.createAccount(sharedEmail, "Campus Member");
         accountRepository.flush();
 
-        adminRepository.saveAndFlush(new Admin(adminUser, true, null, "Test admin"));
+        // Notice: standalone Admin can share the same email address without colliding with users.accounts
+        String adminSecret = "OperatorPass#1234";
+        Admin standardAdmin = adminRepository.saveAndFlush(new Admin(
+                sharedEmail,
+                "Standard Operator",
+                passwordEncoder.encode(adminSecret),
+                false,
+                null,
+                "Test standard admin"));
 
-        String regularToken = jwtTokenService.issueAccessToken(regularUser);
-        String adminToken = jwtTokenService.issueAccessToken(adminUser);
+        Admin superAdmin = adminRepository.findFirstBySuperAdminTrueOrderByCreatedAtAsc()
+                .orElseGet(() -> adminRepository.saveAndFlush(new Admin(
+                        "super." + suffix + "@example.com",
+                        "Test Super Admin",
+                        passwordEncoder.encode("SuperPass#5678"),
+                        true,
+                        null,
+                        "Test super admin")));
 
-        // Regular authenticated user can query /api/admin/me and sees admin=false
+        String campusToken = jwtTokenService.issueAccessToken(campusUser);
+        String superToken = jwtTokenService.issueAdminToken(superAdmin);
+
+        // Credential login issues Admin-scoped JWT cleanly
+        AdminAuthResponse loginResult = adminAuthService.login(new AdminLoginRequest(sharedEmail, adminSecret));
+        assertNotNull(loginResult.accessToken());
+        assertFalse(loginResult.admin().superAdmin());
+        String stdAdminToken = loginResult.accessToken();
+
+        // Campus user can access public profile APIs, NEVER /api/admin/**
+        mockMvc.perform(get("/api/account/profile")
+                        .header("Authorization", "Bearer " + campusToken))
+                .andExpect(status().isOk());
+
         mockMvc.perform(get("/api/admin/me")
-                        .header("Authorization", "Bearer " + regularToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.admin").value(false))
-                .andExpect(jsonPath("$.superAdmin").value(false));
+                        .header("Authorization", "Bearer " + campusToken))
+                .andExpect(status().isForbidden());
 
-        // Regular user is forbidden from /api/admin/overview and /api/departments mutations
         mockMvc.perform(get("/api/admin/overview")
-                        .header("Authorization", "Bearer " + regularToken))
+                        .header("Authorization", "Bearer " + campusToken))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/departments")
-                        .header("Authorization", "Bearer " + regularToken)
+                        .header("Authorization", "Bearer " + campusToken)
                         .contentType("application/json")
                         .content("{\"code\":\"TEST\",\"name\":\"Test Dept\"}"))
                 .andExpect(status().isForbidden());
 
-        // Admin user accesses /api/admin/me and /api/admin/overview with 200 OK
+        // Standard admin can use /api/admin/me and /api/admin/overview, but CANNOT access /api/admin/admins/** or /api/account/profile
         mockMvc.perform(get("/api/admin/me")
-                        .header("Authorization", "Bearer " + adminToken))
+                        .header("Authorization", "Bearer " + stdAdminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.admin").value(true))
-                .andExpect(jsonPath("$.superAdmin").value(true));
+                .andExpect(jsonPath("$.superAdmin").value(false));
 
         mockMvc.perform(get("/api/admin/overview")
-                        .header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.activeAdmins").isNumber());
+                        .header("Authorization", "Bearer " + stdAdminToken))
+                .andExpect(status().isOk());
 
-        // Suspended account JWT is rejected immediately with 401
-        regularUser.changeAccountStatus(Account.Status.SUSPENDED, Instant.now());
-        accountRepository.saveAndFlush(regularUser);
-        mockMvc.perform(get("/api/admin/me")
-                        .header("Authorization", "Bearer " + regularToken))
+        mockMvc.perform(get("/api/admin/admins")
+                        .header("Authorization", "Bearer " + stdAdminToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/admin/admins")
+                        .header("Authorization", "Bearer " + stdAdminToken)
+                        .contentType("application/json")
+                        .content("{\"loginId\":\"other@campus.edu\",\"displayName\":\"Other\",\"password\":\"StrongPass123\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/account/profile")
+                        .header("Authorization", "Bearer " + stdAdminToken))
+                .andExpect(status().isForbidden());
+
+        // Super Admin can manage normal admins on /api/admin/admins/**
+        mockMvc.perform(get("/api/admin/admins")
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/admin/admins")
+                        .header("Authorization", "Bearer " + superToken)
+                        .contentType("application/json")
+                        .content("{\"loginId\":\"ops." + suffix
+                                + "@campus.edu\",\"displayName\":\"Ops Admin\",\"password\":\"StrongPass#999\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.superAdmin").value(false))
+                .andExpect(jsonPath("$.active").value(true));
+
+        // Suspended Campus account & revoked Admin operator tokens are immediately rejected (401)
+        campusUser.changeAccountStatus(Account.Status.SUSPENDED, Instant.now());
+        accountRepository.saveAndFlush(campusUser);
+        mockMvc.perform(get("/api/account/profile")
+                        .header("Authorization", "Bearer " + campusToken))
                 .andExpect(status().isUnauthorized());
 
-        // CORS preflight allows PATCH across /api/**
+        standardAdmin.setActive(false);
+        adminRepository.saveAndFlush(standardAdmin);
+        mockMvc.perform(get("/api/admin/me")
+                        .header("Authorization", "Bearer " + stdAdminToken))
+                .andExpect(status().isUnauthorized());
+
+        // CORS preflight works cleanly across /api/**
         mockMvc.perform(options("/api/admin/students/1/cr")
                         .header("Origin", "http://localhost:5173")
                         .header("Access-Control-Request-Method", "PATCH")
@@ -139,16 +207,15 @@ class AdminWorkflowTests {
     }
 
     @Test
-    void governanceGuardsProtectLastSuperAdminAndVerifyStudentBeforeCr() {
+    void governanceGuardsProtectSuperAdminAndRejectInvalidLoginOrPendingCr() {
         AdminRepository mockAdminRepo = Mockito.mock(AdminRepository.class);
         AdminAuditLogRepository mockAuditRepo = Mockito.mock(AdminAuditLogRepository.class);
-        AccountRepository mockAccountRepo = Mockito.mock(AccountRepository.class);
         StudentRepository mockStudentRepo = Mockito.mock(StudentRepository.class);
 
         AdminService service = new AdminService(
                 mockAdminRepo,
                 mockAuditRepo,
-                mockAccountRepo,
+                Mockito.mock(AccountRepository.class),
                 Mockito.mock(ProfileRepository.class),
                 Mockito.mock(DepartmentRepository.class),
                 Mockito.mock(AcademicYearRepository.class),
@@ -158,33 +225,37 @@ class AdminWorkflowTests {
                 Mockito.mock(FacultyClassRepository.class),
                 Mockito.mock(AttendanceSessionRepository.class));
 
+        AdminAuthService mockAuthService = new AdminAuthService(
+                mockAdminRepo,
+                mockAuditRepo,
+                jwtTokenService);
+
         UUID superId = UUID.randomUUID();
-        Account superAcc = new Account("super@campus.edu", "Super");
-        ReflectionTestUtils.setField(superAcc, "id", superId);
+        Admin superAdmin = new Admin("super@campus.edu", "Super", passwordEncoder.encode("SuperPass#1234"), true, null, null);
+        ReflectionTestUtils.setField(superAdmin, "id", superId);
 
-        Admin superAdmin = new Admin(superAcc, true, null, null);
-        ReflectionTestUtils.setField(superAdmin, "id", 1L);
+        UUID standardId = UUID.randomUUID();
+        Admin standardAdmin = new Admin("std@campus.edu", "Std Admin", passwordEncoder.encode("StdPass#1234"), false, superAdmin, null);
+        ReflectionTestUtils.setField(standardAdmin, "id", standardId);
 
-        UUID standardAdminId = UUID.randomUUID();
-        Account standardAcc = new Account("stdadmin@campus.edu", "Std Admin");
-        ReflectionTestUtils.setField(standardAcc, "id", standardAdminId);
-        Admin standardAdmin = new Admin(standardAcc, false, superAcc, null);
-        ReflectionTestUtils.setField(standardAdmin, "id", 2L);
+        Mockito.when(mockAdminRepo.findByLoginIdIgnoreCase("std@campus.edu")).thenReturn(Optional.of(standardAdmin));
+        assertThrows(BadCredentialsException.class,
+                () -> mockAuthService.login(new AdminLoginRequest("std@campus.edu", "WrongPassword!")));
 
-        // Self-revocation is blocked
-        Mockito.when(mockAccountRepo.findById(superId)).thenReturn(Optional.of(superAcc));
-        Mockito.when(mockAdminRepo.findByUserId(superId)).thenReturn(Optional.of(superAdmin));
-        Mockito.when(mockAdminRepo.findByIdWithDetails(1L)).thenReturn(Optional.of(superAdmin));
+        Mockito.when(mockAdminRepo.findById(superId)).thenReturn(Optional.of(superAdmin));
+        Mockito.when(mockAdminRepo.findByIdWithDetails(superId)).thenReturn(Optional.of(superAdmin));
+        Mockito.when(mockAdminRepo.findById(standardId)).thenReturn(Optional.of(standardAdmin));
 
+        // Super Admin cannot be revoked or password-rotated through admin API
         assertThrows(IllegalArgumentException.class,
-                () -> service.updateAdminStatus(superId, 1L, new AdminStatusRequest(false)));
-
-        // Non-super admin cannot grant superAdmin
-        Mockito.when(mockAccountRepo.findById(standardAdminId)).thenReturn(Optional.of(standardAcc));
-        Mockito.when(mockAdminRepo.findByUserId(standardAdminId)).thenReturn(Optional.of(standardAdmin));
-        UUID candidateId = UUID.randomUUID();
+                () -> service.updateAdminStatus(superId, superId, new AdminStatusRequest(false)));
         assertThrows(IllegalArgumentException.class,
-                () -> service.grantAdmin(standardAdminId, new GrantAdminRequest(candidateId, true, "escalate")));
+                () -> service.resetAdminPassword(superId, superId, new ResetAdminPasswordRequest("AnotherPass123")));
+
+        // Standard admin cannot list, grant, suspend, or reset other admins
+        assertThrows(AccessDeniedException.class, () -> service.listAdmins(standardId, false));
+        assertThrows(AccessDeniedException.class,
+                () -> service.grantAdmin(standardId, new GrantAdminRequest("x@campus.edu", "X", "Password1234", null)));
 
         // Pending student cannot be granted CR permissions
         Student pendingStudent = Mockito.mock(Student.class);

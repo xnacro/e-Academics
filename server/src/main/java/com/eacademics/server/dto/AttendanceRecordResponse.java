@@ -6,6 +6,7 @@ import com.eacademics.server.entity.AttendanceSession;
 import com.eacademics.server.entity.Department;
 import com.eacademics.server.entity.FacultyClass;
 import com.eacademics.server.entity.Student;
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.AttendanceStatus;
 import com.eacademics.server.enums.SessionType;
 import com.eacademics.server.enums.StudentVerificationStatus;
@@ -42,6 +43,7 @@ public record AttendanceRecordResponse(
         short otpAttempts,
         Instant markedAt,
         UUID overriddenByUserId,
+        UUID overriddenByAdminId,
         String overriddenByName,
         String overrideReason,
         Instant updatedAt) {
@@ -54,6 +56,10 @@ public record AttendanceRecordResponse(
         Account studentUser = student.getUser();
         Department dept = student.getDepartment();
         Account overriddenBy = record.getOverriddenBy();
+        Admin overriddenByAdmin = record.getOverriddenByAdmin();
+        String overriddenByName = overriddenByAdmin != null
+                ? overriddenByAdmin.getDisplayName()
+                : (overriddenBy == null ? null : overriddenBy.getDisplayName());
         String modeLabel = session.getSessionType() == SessionType.REGULAR ? "Normal (Regular)" : "Extra";
 
         return new AttendanceRecordResponse(
@@ -83,7 +89,8 @@ public record AttendanceRecordResponse(
                 record.getOtpAttempts(),
                 record.getMarkedAt(),
                 overriddenBy == null ? null : overriddenBy.getId(),
-                overriddenBy == null ? null : overriddenBy.getDisplayName(),
+                overriddenByAdmin == null ? null : overriddenByAdmin.getId(),
+                overriddenByName,
                 record.getOverrideReason(),
                 record.getUpdatedAt());
     }

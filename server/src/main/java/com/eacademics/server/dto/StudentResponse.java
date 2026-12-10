@@ -4,6 +4,7 @@ import com.eacademics.server.entity.Account;
 import com.eacademics.server.entity.Department;
 import com.eacademics.server.entity.Semester;
 import com.eacademics.server.entity.Student;
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import java.time.Instant;
 import java.util.Objects;
@@ -26,6 +27,7 @@ public record StudentResponse(
         String batchLabel,
         StudentVerificationStatus verificationStatus,
         UUID verifiedByUserId,
+        UUID verifiedByAdminId,
         String verifiedByName,
         Instant verifiedAt,
         boolean cr,
@@ -39,6 +41,10 @@ public record StudentResponse(
         Department department = student.getDepartment();
         Semester semester = student.getSemester();
         Account verifiedBy = student.getVerifiedBy();
+        Admin verifiedByAdmin = student.getVerifiedByAdmin();
+        String verifiedByName = verifiedByAdmin != null
+                ? verifiedByAdmin.getDisplayName()
+                : (verifiedBy == null ? null : verifiedBy.getDisplayName());
 
         return new StudentResponse(
                 student.getId(),
@@ -57,7 +63,8 @@ public record StudentResponse(
                 student.getBatchLabel(),
                 student.getVerificationStatus(),
                 verifiedBy == null ? null : verifiedBy.getId(),
-                verifiedBy == null ? null : verifiedBy.getDisplayName(),
+                verifiedByAdmin == null ? null : verifiedByAdmin.getId(),
+                verifiedByName,
                 student.getVerifiedAt(),
                 student.isCr(),
                 student.isActive(),

@@ -24,6 +24,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
             JOIN FETCH st.user
             JOIN FETCH st.department
             LEFT JOIN FETCH ar.overriddenBy
+            LEFT JOIN FETCH ar.overriddenByAdmin
             WHERE ar.id = :id
             """)
     Optional<AttendanceRecord> findByIdWithDetails(@Param("id") Long id);
@@ -40,6 +41,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
             JOIN FETCH st.user
             JOIN FETCH st.department
             LEFT JOIN FETCH ar.overriddenBy
+            LEFT JOIN FETCH ar.overriddenByAdmin
             WHERE s.id = :sessionId
               AND st.id = :studentId
             """)
@@ -59,6 +61,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
             JOIN FETCH st.user
             JOIN FETCH st.department
             LEFT JOIN FETCH ar.overriddenBy
+            LEFT JOIN FETCH ar.overriddenByAdmin
             WHERE s.id = :sessionId
             ORDER BY st.rollNumber ASC, ar.markedAt ASC, ar.id ASC
             """)
@@ -76,6 +79,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
             JOIN FETCH st.user
             JOIN FETCH st.department
             LEFT JOIN FETCH ar.overriddenBy
+            LEFT JOIN FETCH ar.overriddenByAdmin
             WHERE st.id = :studentId
             ORDER BY s.sessionDate DESC, s.scheduledStart DESC, ar.id DESC
             """)
@@ -93,6 +97,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
             JOIN FETCH st.user
             JOIN FETCH st.department
             LEFT JOIN FETCH ar.overriddenBy
+            LEFT JOIN FETCH ar.overriddenByAdmin
             WHERE fc.id = :facultyClassId
             ORDER BY s.sessionDate DESC, s.scheduledStart DESC, st.rollNumber ASC, ar.id ASC
             """)
@@ -110,6 +115,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
             JOIN FETCH st.user
             JOIN FETCH st.department
             LEFT JOIN FETCH ar.overriddenBy
+            LEFT JOIN FETCH ar.overriddenByAdmin
             WHERE f.id = :facultyId
             ORDER BY s.sessionDate DESC, s.scheduledStart DESC, st.rollNumber ASC, ar.id ASC
             """)
@@ -127,6 +133,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
             JOIN FETCH st.user
             JOIN FETCH st.department
             LEFT JOIN FETCH ar.overriddenBy
+            LEFT JOIN FETCH ar.overriddenByAdmin
             ORDER BY s.sessionDate DESC, s.scheduledStart DESC, st.rollNumber ASC, ar.id ASC
             """)
     List<AttendanceRecord> findAllForReport();

@@ -12,6 +12,8 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -67,8 +69,17 @@ public class StudentController {
     @PatchMapping("/{id}/verify")
     public StudentResponse verifyOrReject(
             @PathVariable Long id,
-            @Valid @RequestBody VerifyStudentRequest request) {
-        return studentService.verifyOrReject(id, request);
+            @Valid @RequestBody VerifyStudentRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID actorAdminId = extractAdminIdIfPresent(jwt);
+        return studentService.verifyOrReject(id, request, actorAdminId);
+    }
+
+    private static UUID extractAdminIdIfPresent(Jwt jwt) {
+        if (jwt != null && "ADMIN".equals(jwt.getClaimAsString("token_type")) && jwt.getSubject() != null) {
+            return UUID.fromString(jwt.getSubject());
+        }
+        return null;
     }
 
     @GetMapping("/{id}/verification-logs")

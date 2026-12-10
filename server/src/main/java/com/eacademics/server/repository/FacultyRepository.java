@@ -21,6 +21,7 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
             JOIN FETCH f.user u
             JOIN FETCH f.department d
             LEFT JOIN FETCH f.assignedBy
+            LEFT JOIN FETCH f.assignedByAdmin
             WHERE f.id = :id
             """)
     Optional<Faculty> findByIdWithDetails(@Param("id") Long id);
@@ -30,6 +31,7 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
             JOIN FETCH f.user u
             JOIN FETCH f.department d
             LEFT JOIN FETCH f.assignedBy
+            LEFT JOIN FETCH f.assignedByAdmin
             WHERE u.id = :userId
             """)
     Optional<Faculty> findByUserIdWithDetails(@Param("userId") UUID userId);
@@ -39,6 +41,7 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
             JOIN FETCH f.user u
             JOIN FETCH f.department d
             LEFT JOIN FETCH f.assignedBy
+            LEFT JOIN FETCH f.assignedByAdmin
             WHERE (:activeOnly = false OR f.active = true)
             ORDER BY u.displayName ASC, f.id ASC
             """)
@@ -49,6 +52,7 @@ public interface FacultyRepository extends JpaRepository<Faculty, Long> {
             JOIN FETCH f.user u
             JOIN FETCH f.department d
             LEFT JOIN FETCH f.assignedBy
+            LEFT JOIN FETCH f.assignedByAdmin
             WHERE d.id = :departmentId
               AND (:activeOnly = false OR f.active = true)
             ORDER BY u.displayName ASC, f.id ASC

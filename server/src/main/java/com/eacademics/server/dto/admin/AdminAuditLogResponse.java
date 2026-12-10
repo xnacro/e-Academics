@@ -1,16 +1,19 @@
-package com.eacademics.server.dto;
+package com.eacademics.server.dto.admin;
 
-import com.eacademics.server.entity.Account;
-import com.eacademics.server.entity.AdminAuditLog;
+import com.eacademics.server.entity.admin.Admin;
+import com.eacademics.server.entity.admin.AdminAuditLog;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * Read model for administrative audit events.
+ */
 public record AdminAuditLogResponse(
         Long id,
-        UUID actorUserId,
+        UUID actorAdminId,
         String actorName,
-        String actorEmail,
+        String actorLoginId,
         String action,
         String targetType,
         String targetId,
@@ -19,16 +22,16 @@ public record AdminAuditLogResponse(
 
     public static AdminAuditLogResponse from(AdminAuditLog log) {
         Objects.requireNonNull(log, "log");
-        Account actor = log.getActor();
+        Admin actor = log.getActor();
         String actorName = actor.getDisplayName() != null && !actor.getDisplayName().isBlank()
                 ? actor.getDisplayName()
-                : actor.getPrimaryEmail();
+                : actor.getLoginId();
 
         return new AdminAuditLogResponse(
                 log.getId(),
                 actor.getId(),
                 actorName,
-                actor.getPrimaryEmail(),
+                actor.getLoginId(),
                 log.getAction(),
                 log.getTargetType(),
                 log.getTargetId(),

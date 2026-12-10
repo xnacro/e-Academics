@@ -24,6 +24,7 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
             JOIN FETCH s.semester sem
             JOIN FETCH sem.academicYear
             LEFT JOIN FETCH s.verifiedBy
+            LEFT JOIN FETCH s.verifiedByAdmin
             WHERE s.id = :id
             """)
     Optional<Student> findByIdWithDetails(@Param("id") Long id);
@@ -35,6 +36,7 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
             JOIN FETCH s.semester sem
             JOIN FETCH sem.academicYear
             LEFT JOIN FETCH s.verifiedBy
+            LEFT JOIN FETCH s.verifiedByAdmin
             WHERE u.id = :userId
             """)
     Optional<Student> findByUserIdWithDetails(@Param("userId") UUID userId);
@@ -46,6 +48,7 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
             JOIN FETCH s.semester sem
             JOIN FETCH sem.academicYear
             LEFT JOIN FETCH s.verifiedBy
+            LEFT JOIN FETCH s.verifiedByAdmin
             WHERE (:departmentId IS NULL OR d.id = :departmentId)
               AND (:semesterId IS NULL OR sem.id = :semesterId)
               AND (:status IS NULL OR s.verificationStatus = :status)

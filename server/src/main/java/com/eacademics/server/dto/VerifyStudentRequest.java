@@ -5,7 +5,6 @@ import jakarta.validation.constraints.Size;
 import java.util.UUID;
 
 public record VerifyStudentRequest(
-        @NotNull(message = "Verifier user id is required")
         UUID verifierUserId,
 
         @NotNull(message = "Approval decision is required")

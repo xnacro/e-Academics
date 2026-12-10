@@ -2,6 +2,7 @@ package com.eacademics.server.services;
 
 import com.eacademics.server.config.SecurityConfig;
 import com.eacademics.server.entity.Account;
+import com.eacademics.server.entity.admin.Admin;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtTokenService {
     private static final Duration LIFETIME = Duration.ofMinutes(15);
+    private static final Duration ADMIN_LIFETIME = Duration.ofMinutes(30);
     private final JwtEncoder encoder;
 
     public JwtTokenService(JwtEncoder encoder) {
@@ -29,10 +31,34 @@ public class JwtTokenService {
                 .issuer(SecurityConfig.ISSUER)
                 .audience(List.of(SecurityConfig.AUDIENCE))
                 .subject(Objects.requireNonNull(account.getId(), "Persisted account required").toString())
+                .claim("token_type", "CAMPUS")
                 .issuedAt(now)
                 .expiresAt(now.plus(LIFETIME))
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+    }
+
+    // Called exclusively after verifying standalone Admin Console credentials.
+    public String issueAdminToken(Admin admin) {
+        if (admin == null || !admin.isActive()) {
+            throw new SecurityException("Admin account is not active");
+        }
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer(SecurityConfig.ISSUER)
+                .audience(List.of(SecurityConfig.ADMIN_AUDIENCE))
+                .subject(Objects.requireNonNull(admin.getId(), "Persisted admin required").toString())
+                .claim("token_type", "ADMIN")
+                .claim("super_admin", admin.isSuperAdmin())
+                .issuedAt(now)
+                .expiresAt(now.plus(ADMIN_LIFETIME))
+                .build();
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+    }
+
+    public long getAdminTokenLifetimeSeconds() {
+        return ADMIN_LIFETIME.toSeconds();
     }
 }

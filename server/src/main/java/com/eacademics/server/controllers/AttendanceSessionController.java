@@ -22,6 +22,8 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -104,8 +106,17 @@ public class AttendanceSessionController {
     @PostMapping("/{id}/override")
     public AttendanceRecordResponse overrideAttendance(
             @PathVariable Long id,
-            @Valid @RequestBody OverrideAttendanceRequest request) {
-        return attendanceSessionService.overrideAttendance(id, request);
+            @Valid @RequestBody OverrideAttendanceRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID actorAdminId = extractAdminIdIfPresent(jwt);
+        return attendanceSessionService.overrideAttendance(id, request, actorAdminId);
+    }
+
+    private static UUID extractAdminIdIfPresent(Jwt jwt) {
+        if (jwt != null && "ADMIN".equals(jwt.getClaimAsString("token_type")) && jwt.getSubject() != null) {
+            return UUID.fromString(jwt.getSubject());
+        }
+        return null;
     }
 
     @GetMapping("/{id}/records")

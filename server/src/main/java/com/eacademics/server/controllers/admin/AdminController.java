@@ -1,16 +1,17 @@
-package com.eacademics.server.controllers;
+package com.eacademics.server.controllers.admin;
 
-import com.eacademics.server.dto.AccountStatusRequest;
-import com.eacademics.server.dto.AdminAuditLogResponse;
-import com.eacademics.server.dto.AdminOverviewResponse;
-import com.eacademics.server.dto.AdminResponse;
-import com.eacademics.server.dto.AdminStatusRequest;
-import com.eacademics.server.dto.AdminUserSummaryResponse;
-import com.eacademics.server.dto.CallerAccessResponse;
-import com.eacademics.server.dto.GrantAdminRequest;
 import com.eacademics.server.dto.StudentResponse;
-import com.eacademics.server.dto.ToggleCrRequest;
-import com.eacademics.server.services.AdminService;
+import com.eacademics.server.dto.admin.AccountStatusRequest;
+import com.eacademics.server.dto.admin.AdminAuditLogResponse;
+import com.eacademics.server.dto.admin.AdminCallerResponse;
+import com.eacademics.server.dto.admin.AdminOverviewResponse;
+import com.eacademics.server.dto.admin.AdminResponse;
+import com.eacademics.server.dto.admin.AdminStatusRequest;
+import com.eacademics.server.dto.admin.AdminUserSummaryResponse;
+import com.eacademics.server.dto.admin.GrantAdminRequest;
+import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
+import com.eacademics.server.dto.admin.ToggleCrRequest;
+import com.eacademics.server.services.admin.AdminService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -27,6 +28,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Governance endpoints for the isolated Admin Console (`/api/admin/**`).
+ */
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
@@ -38,8 +42,8 @@ public class AdminController {
     }
 
     @GetMapping("/me")
-    public CallerAccessResponse callerAccess(@AuthenticationPrincipal Jwt jwt) {
-        return adminService.getCallerAccess(extractUserId(jwt));
+    public AdminCallerResponse callerAccess(@AuthenticationPrincipal Jwt jwt) {
+        return adminService.getCallerAccess(extractAdminId(jwt));
     }
 
     @GetMapping("/overview")
@@ -59,28 +63,38 @@ public class AdminController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID userId,
             @Valid @RequestBody AccountStatusRequest request) {
-        return adminService.updateAccountStatus(extractUserId(jwt), userId, request);
+        return adminService.updateAccountStatus(extractAdminId(jwt), userId, request);
     }
 
     @GetMapping("/admins")
-    public List<AdminResponse> listAdmins(@RequestParam(defaultValue = "false") boolean activeOnly) {
-        return adminService.listAdmins(activeOnly);
+    public List<AdminResponse> listAdmins(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue = "false") boolean activeOnly) {
+        return adminService.listAdmins(extractAdminId(jwt), activeOnly);
     }
 
     @PostMapping("/admins")
     public ResponseEntity<AdminResponse> grantAdmin(
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody GrantAdminRequest request) {
-        AdminResponse created = adminService.grantAdmin(extractUserId(jwt), request);
+        AdminResponse created = adminService.grantAdmin(extractAdminId(jwt), request);
         return ResponseEntity.created(URI.create("/api/admin/admins/" + created.id())).body(created);
     }
 
     @PatchMapping("/admins/{id}/status")
     public AdminResponse updateAdminStatus(
             @AuthenticationPrincipal Jwt jwt,
-            @PathVariable Long id,
+            @PathVariable UUID id,
             @Valid @RequestBody AdminStatusRequest request) {
-        return adminService.updateAdminStatus(extractUserId(jwt), id, request);
+        return adminService.updateAdminStatus(extractAdminId(jwt), id, request);
+    }
+
+    @PatchMapping("/admins/{id}/password")
+    public AdminResponse resetAdminPassword(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @Valid @RequestBody ResetAdminPasswordRequest request) {
+        return adminService.resetAdminPassword(extractAdminId(jwt), id, request);
     }
 
     @PatchMapping("/students/{studentId}/cr")
@@ -88,7 +102,7 @@ public class AdminController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable Long studentId,
             @Valid @RequestBody ToggleCrRequest request) {
-        return adminService.toggleStudentCr(extractUserId(jwt), studentId, request);
+        return adminService.toggleStudentCr(extractAdminId(jwt), studentId, request);
     }
 
     @GetMapping("/audit-logs")
@@ -96,9 +110,9 @@ public class AdminController {
         return adminService.getAuditLogs(limit);
     }
 
-    private static UUID extractUserId(Jwt jwt) {
+    private static UUID extractAdminId(Jwt jwt) {
         if (jwt == null || jwt.getSubject() == null || jwt.getSubject().isBlank()) {
-            throw new IllegalArgumentException("Authenticated user subject is required");
+            throw new IllegalArgumentException("Authenticated admin subject is required");
         }
         return UUID.fromString(jwt.getSubject());
     }

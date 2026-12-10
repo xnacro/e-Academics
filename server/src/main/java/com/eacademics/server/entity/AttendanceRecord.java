@@ -1,5 +1,6 @@
 package com.eacademics.server.entity;
 
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.AttendanceStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -63,6 +64,10 @@ public class AttendanceRecord {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "overridden_by")
     private Account overriddenBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "overridden_by_admin_id")
+    private Admin overriddenByAdmin;
 
     @Column(name = "override_reason", length = 250)
     private String overrideReason;
@@ -129,6 +134,18 @@ public class AttendanceRecord {
         return record;
     }
 
+    public static AttendanceRecord createByAdminAction(
+            AttendanceSession session,
+            Student student,
+            AttendanceStatus status,
+            Admin actor,
+            String reason,
+            Instant markedAt) {
+        AttendanceRecord record = new AttendanceRecord(session, student);
+        record.applyAdminAction(status, actor, reason, markedAt);
+        return record;
+    }
+
     public void applyFacultyAction(
             AttendanceStatus status,
             Account actor,
@@ -146,6 +163,29 @@ public class AttendanceRecord {
         }
         this.status = status;
         this.overriddenBy = actor;
+        this.overriddenByAdmin = null;
+        this.overrideReason = normalizedReason;
+        this.markedAt = markedAt != null ? markedAt : Instant.now();
+    }
+
+    public void applyAdminAction(
+            AttendanceStatus status,
+            Admin actor,
+            String reason,
+            Instant markedAt) {
+        if (status == null) {
+            throw new IllegalArgumentException("Attendance status is required");
+        }
+        if (actor == null) {
+            throw new IllegalArgumentException("Actor admin is required for override");
+        }
+        String normalizedReason = normalizeReason(reason);
+        if (normalizedReason == null) {
+            throw new IllegalArgumentException("Override reason is required");
+        }
+        this.status = status;
+        this.overriddenBy = null;
+        this.overriddenByAdmin = actor;
         this.overrideReason = normalizedReason;
         this.markedAt = markedAt != null ? markedAt : Instant.now();
     }
@@ -200,6 +240,10 @@ public class AttendanceRecord {
 
     public Account getOverriddenBy() {
         return overriddenBy;
+    }
+
+    public Admin getOverriddenByAdmin() {
+        return overriddenByAdmin;
     }
 
     public String getOverrideReason() {

@@ -1,10 +1,13 @@
-package com.eacademics.server.dto;
+package com.eacademics.server.dto.admin;
 
 import com.eacademics.server.entity.Account;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * Campus user summary displayed in Admin governance screens (isolated from Admin operators).
+ */
 public record AdminUserSummaryResponse(
         UUID userId,
         String email,
@@ -16,9 +19,6 @@ public record AdminUserSummaryResponse(
         String branch,
         String phoneNumber,
         String avatarUrl,
-        boolean admin,
-        boolean superAdmin,
-        Long adminRecordId,
         boolean faculty,
         Long facultyId,
         String facultyDepartmentCode,

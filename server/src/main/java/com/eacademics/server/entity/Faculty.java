@@ -1,5 +1,6 @@
 package com.eacademics.server.entity;
 
+import com.eacademics.server.entity.admin.Admin;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -47,6 +48,10 @@ public class Faculty {
     @JoinColumn(name = "assigned_by_user_id", updatable = false)
     private Account assignedBy;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_by_admin_id", updatable = false)
+    private Admin assignedByAdmin;
+
     @Column(nullable = false)
     private boolean active = true;
 
@@ -71,6 +76,18 @@ public class Faculty {
         this.user = Objects.requireNonNull(user, "User account is required");
         this.employeeCode = normalizeEmployeeCode(employeeCode);
         this.assignedBy = assignedBy;
+        updateDetails(department, designation);
+    }
+
+    public Faculty(
+            Account user,
+            Department department,
+            String employeeCode,
+            String designation,
+            Admin assignedByAdmin) {
+        this.user = Objects.requireNonNull(user, "User account is required");
+        this.employeeCode = normalizeEmployeeCode(employeeCode);
+        this.assignedByAdmin = Objects.requireNonNull(assignedByAdmin, "Assigning admin is required");
         updateDetails(department, designation);
     }
 
@@ -105,6 +122,10 @@ public class Faculty {
 
     public Account getAssignedBy() {
         return assignedBy;
+    }
+
+    public Admin getAssignedByAdmin() {
+        return assignedByAdmin;
     }
 
     public boolean isActive() {

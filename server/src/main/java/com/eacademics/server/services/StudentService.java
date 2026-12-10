@@ -10,6 +10,7 @@ import com.eacademics.server.entity.Department;
 import com.eacademics.server.entity.Semester;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.StudentVerificationLog;
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.ActorRole;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.exception.DuplicateResourceException;
@@ -21,6 +22,7 @@ import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.SemesterRepository;
 import com.eacademics.server.repository.StudentRepository;
 import com.eacademics.server.repository.StudentVerificationLogRepository;
+import com.eacademics.server.repository.admin.AdminRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -40,6 +42,27 @@ public class StudentService {
     private final DepartmentRepository departmentRepository;
     private final SemesterRepository semesterRepository;
     private final FacultyRepository facultyRepository;
+    private final AdminRepository adminRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public StudentService(
+            StudentRepository studentRepository,
+            StudentVerificationLogRepository verificationLogRepository,
+            AttendanceRecordRepository attendanceRecordRepository,
+            AccountRepository accountRepository,
+            DepartmentRepository departmentRepository,
+            SemesterRepository semesterRepository,
+            FacultyRepository facultyRepository,
+            AdminRepository adminRepository) {
+        this.studentRepository = studentRepository;
+        this.verificationLogRepository = verificationLogRepository;
+        this.attendanceRecordRepository = attendanceRecordRepository;
+        this.accountRepository = accountRepository;
+        this.departmentRepository = departmentRepository;
+        this.semesterRepository = semesterRepository;
+        this.facultyRepository = facultyRepository;
+        this.adminRepository = adminRepository;
+    }
 
     public StudentService(
             StudentRepository studentRepository,
@@ -49,13 +72,15 @@ public class StudentService {
             DepartmentRepository departmentRepository,
             SemesterRepository semesterRepository,
             FacultyRepository facultyRepository) {
-        this.studentRepository = studentRepository;
-        this.verificationLogRepository = verificationLogRepository;
-        this.attendanceRecordRepository = attendanceRecordRepository;
-        this.accountRepository = accountRepository;
-        this.departmentRepository = departmentRepository;
-        this.semesterRepository = semesterRepository;
-        this.facultyRepository = facultyRepository;
+        this(
+                studentRepository,
+                verificationLogRepository,
+                attendanceRecordRepository,
+                accountRepository,
+                departmentRepository,
+                semesterRepository,
+                facultyRepository,
+                null);
     }
 
     @Transactional
@@ -153,26 +178,52 @@ public class StudentService {
 
     @Transactional
     public StudentResponse verifyOrReject(Long id, VerifyStudentRequest request) {
+        return verifyOrReject(id, request, null);
+    }
+
+    @Transactional
+    public StudentResponse verifyOrReject(Long id, VerifyStudentRequest request, UUID actorAdminId) {
         Objects.requireNonNull(request, "VerifyStudentRequest is required");
         Boolean approved = Objects.requireNonNull(request.approved(), "Approval decision is required");
         Student student = findStudentOrThrow(id);
-        Account actor = findActiveAccount(request.verifierUserId(), "Verifier");
+        StudentVerificationStatus fromStatus = student.getVerificationStatus();
+        Instant now = Instant.now();
+        String action = approved ? "VERIFIED" : "REJECTED";
 
+        if (actorAdminId != null) {
+            Admin actorAdmin = findActiveAdmin(actorAdminId);
+            if (approved) {
+                student.verifyByAdmin(actorAdmin, now);
+            } else {
+                student.rejectByAdmin(actorAdmin, now);
+            }
+            Student saved = studentRepository.saveAndFlush(student);
+            verificationLogRepository.save(new StudentVerificationLog(
+                    saved,
+                    action,
+                    fromStatus,
+                    saved.getVerificationStatus(),
+                    actorAdmin,
+                    actorAdmin.getDisplayName(),
+                    ActorRole.ADMIN,
+                    request.remarks()));
+            verificationLogRepository.flush();
+            if (approved) {
+                attendanceRecordRepository.promotePendingRecordsToPresent(saved.getId());
+            }
+            return StudentResponse.from(saved);
+        }
+
+        Account actor = findActiveAccount(request.verifierUserId(), "Verifier");
         if (Objects.equals(student.getUser().getId(), actor.getId())) {
             throw new IllegalArgumentException("Students cannot verify or review their own enrollment");
         }
 
         ActorRole actorRole = resolveVerifierRole(actor, Boolean.TRUE.equals(request.adminOverride()));
-        StudentVerificationStatus fromStatus = student.getVerificationStatus();
-        Instant now = Instant.now();
-
-        String action;
         if (approved) {
             student.verify(actor, now);
-            action = "VERIFIED";
         } else {
             student.reject(actor, now);
-            action = "REJECTED";
         }
 
         Student saved = studentRepository.saveAndFlush(student);
@@ -244,13 +295,28 @@ public class StudentService {
     }
 
     private Account findActiveAccount(UUID userId, String label) {
-        Objects.requireNonNull(userId, label + " user id is required");
+        if (userId == null) {
+            throw new IllegalArgumentException(label + " user id is required");
+        }
         Account account = accountRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException(label + " account not found with id: " + userId));
         if (account.getAccountStatus() != Account.Status.ACTIVE) {
             throw new IllegalArgumentException(label + " account is not active");
         }
         return account;
+    }
+
+    private Admin findActiveAdmin(UUID adminId) {
+        Objects.requireNonNull(adminId, "Admin id is required");
+        if (adminRepository == null) {
+            throw new IllegalStateException("Admin repository is not configured");
+        }
+        Admin admin = adminRepository.findById(adminId)
+                .orElseThrow(() -> new ResourceNotFoundException("Admin account not found with id: " + adminId));
+        if (!admin.isActive()) {
+            throw new IllegalArgumentException("Admin account is not active");
+        }
+        return admin;
     }
 
     private Department findActiveDepartment(Long departmentId) {

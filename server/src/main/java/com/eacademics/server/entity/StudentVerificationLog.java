@@ -1,5 +1,6 @@
 package com.eacademics.server.entity;
 
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.ActorRole;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import jakarta.persistence.Column;
@@ -41,9 +42,13 @@ public class StudentVerificationLog {
     @Column(name = "to_status", nullable = false, length = 20, updatable = false)
     private StudentVerificationStatus toStatus;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "acted_by_user_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "acted_by_user_id", updatable = false)
     private Account actedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "acted_by_admin_id", updatable = false)
+    private Admin actedByAdmin;
 
     @Column(name = "actor_name", nullable = false, length = 150, updatable = false)
     private String actorName;
@@ -77,6 +82,27 @@ public class StudentVerificationLog {
         this.fromStatus = fromStatus;
         this.toStatus = Objects.requireNonNull(toStatus, "Target status is required");
         this.actedBy = Objects.requireNonNull(actedBy, "Actor account is required");
+        this.actedByAdmin = null;
+        this.actorName = requireNonBlank(actorName, 150, "Actor name");
+        this.actorRole = Objects.requireNonNull(actorRole, "Actor role is required");
+        this.remarks = cleanOptional(remarks, 300);
+    }
+
+    public StudentVerificationLog(
+            Student student,
+            String action,
+            StudentVerificationStatus fromStatus,
+            StudentVerificationStatus toStatus,
+            Admin actedByAdmin,
+            String actorName,
+            ActorRole actorRole,
+            String remarks) {
+        this.student = Objects.requireNonNull(student, "Student is required");
+        this.action = requireNonBlank(action, 30, "Action");
+        this.fromStatus = fromStatus;
+        this.toStatus = Objects.requireNonNull(toStatus, "Target status is required");
+        this.actedBy = null;
+        this.actedByAdmin = Objects.requireNonNull(actedByAdmin, "Actor admin is required");
         this.actorName = requireNonBlank(actorName, 150, "Actor name");
         this.actorRole = Objects.requireNonNull(actorRole, "Actor role is required");
         this.remarks = cleanOptional(remarks, 300);
@@ -104,6 +130,10 @@ public class StudentVerificationLog {
 
     public Account getActedBy() {
         return actedBy;
+    }
+
+    public Admin getActedByAdmin() {
+        return actedByAdmin;
     }
 
     public String getActorName() {

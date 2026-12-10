@@ -1,18 +1,17 @@
-package com.eacademics.server.services;
+package com.eacademics.server.services.admin;
 
-import com.eacademics.server.dto.AccountStatusRequest;
-import com.eacademics.server.dto.AdminAuditLogResponse;
-import com.eacademics.server.dto.AdminOverviewResponse;
-import com.eacademics.server.dto.AdminResponse;
-import com.eacademics.server.dto.AdminStatusRequest;
-import com.eacademics.server.dto.AdminUserSummaryResponse;
-import com.eacademics.server.dto.CallerAccessResponse;
-import com.eacademics.server.dto.GrantAdminRequest;
 import com.eacademics.server.dto.StudentResponse;
-import com.eacademics.server.dto.ToggleCrRequest;
+import com.eacademics.server.dto.admin.AccountStatusRequest;
+import com.eacademics.server.dto.admin.AdminAuditLogResponse;
+import com.eacademics.server.dto.admin.AdminCallerResponse;
+import com.eacademics.server.dto.admin.AdminOverviewResponse;
+import com.eacademics.server.dto.admin.AdminResponse;
+import com.eacademics.server.dto.admin.AdminStatusRequest;
+import com.eacademics.server.dto.admin.AdminUserSummaryResponse;
+import com.eacademics.server.dto.admin.GrantAdminRequest;
+import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
+import com.eacademics.server.dto.admin.ToggleCrRequest;
 import com.eacademics.server.entity.Account;
-import com.eacademics.server.entity.Admin;
-import com.eacademics.server.entity.AdminAuditLog;
 import com.eacademics.server.entity.AttendanceSession;
 import com.eacademics.server.entity.Department;
 import com.eacademics.server.entity.Faculty;
@@ -20,14 +19,14 @@ import com.eacademics.server.entity.FacultyClass;
 import com.eacademics.server.entity.Profile;
 import com.eacademics.server.entity.Semester;
 import com.eacademics.server.entity.Student;
+import com.eacademics.server.entity.admin.Admin;
+import com.eacademics.server.entity.admin.AdminAuditLog;
 import com.eacademics.server.enums.AttendanceSessionStatus;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.exception.DuplicateResourceException;
 import com.eacademics.server.exception.ResourceNotFoundException;
 import com.eacademics.server.repository.AcademicYearRepository;
 import com.eacademics.server.repository.AccountRepository;
-import com.eacademics.server.repository.AdminAuditLogRepository;
-import com.eacademics.server.repository.AdminRepository;
 import com.eacademics.server.repository.AttendanceSessionRepository;
 import com.eacademics.server.repository.DepartmentRepository;
 import com.eacademics.server.repository.FacultyClassRepository;
@@ -35,8 +34,9 @@ import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.ProfileRepository;
 import com.eacademics.server.repository.SemesterRepository;
 import com.eacademics.server.repository.StudentRepository;
+import com.eacademics.server.repository.admin.AdminAuditLogRepository;
+import com.eacademics.server.repository.admin.AdminRepository;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,12 +45,20 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Governance, operator provisioning, and oversight service for the Admin Console.
+ */
 @Service
 @Transactional(readOnly = true)
 public class AdminService {
+
+    private static final int MIN_PASSWORD_LENGTH = 8;
+    private static final int MAX_PASSWORD_LENGTH = 128;
 
     private final AdminRepository adminRepository;
     private final AdminAuditLogRepository auditLogRepository;
@@ -63,6 +71,7 @@ public class AdminService {
     private final StudentRepository studentRepository;
     private final FacultyClassRepository facultyClassRepository;
     private final AttendanceSessionRepository attendanceSessionRepository;
+    private final Pbkdf2PasswordEncoder passwordEncoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
 
     public AdminService(
             AdminRepository adminRepository,
@@ -89,57 +98,9 @@ public class AdminService {
         this.attendanceSessionRepository = attendanceSessionRepository;
     }
 
-    public CallerAccessResponse getCallerAccess(UUID userId) {
-        Objects.requireNonNull(userId, "Caller user id is required");
-        Account account = accountRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Account not found with id: " + userId));
-
-        Admin admin = adminRepository.findByUserId(userId).filter(Admin::isActive).orElse(null);
-        Faculty faculty = facultyRepository.findByUserIdWithDetails(userId).filter(Faculty::isActive).orElse(null);
-        Student student = studentRepository.findByUserIdWithDetails(userId).filter(Student::isActive).orElse(null);
-
-        boolean isAdmin = admin != null;
-        boolean isSuperAdmin = admin != null && admin.isSuperAdmin();
-        boolean isFaculty = faculty != null;
-        boolean isStudent = student != null;
-        boolean isCr = student != null
-                && student.getVerificationStatus() == StudentVerificationStatus.VERIFIED
-                && student.isCr();
-
-        List<String> roles = new ArrayList<>();
-        if (isSuperAdmin) {
-            roles.add("SUPER_ADMIN");
-        }
-        if (isAdmin) {
-            roles.add("ADMIN");
-        }
-        if (isFaculty) {
-            roles.add("FACULTY");
-        }
-        if (isCr) {
-            roles.add("CR");
-        }
-        if (isStudent) {
-            roles.add("STUDENT");
-        }
-        if (roles.isEmpty()) {
-            roles.add("USER");
-        }
-
-        return new CallerAccessResponse(
-                account.getId(),
-                account.getPrimaryEmail(),
-                account.getUsername(),
-                account.getDisplayName(),
-                isAdmin,
-                isSuperAdmin,
-                isFaculty,
-                faculty == null ? null : faculty.getId(),
-                isStudent,
-                student == null ? null : student.getId(),
-                student == null ? null : student.getVerificationStatus(),
-                isCr,
-                List.copyOf(roles));
+    public AdminCallerResponse getCallerAccess(UUID adminId) {
+        Admin admin = findActiveAdmin(adminId);
+        return AdminCallerResponse.from(admin);
     }
 
     public AdminOverviewResponse getOverview() {
@@ -206,9 +167,6 @@ public class AdminService {
         Map<UUID, Profile> profileByUserId = profileRepository.findAll().stream()
                 .collect(Collectors.toMap(Profile::getUserId, Function.identity(), (a, b) -> a));
 
-        Map<UUID, Admin> adminByUserId = adminRepository.findAllWithDetails(false).stream()
-                .collect(Collectors.toMap(a -> a.getUser().getId(), Function.identity(), (a, b) -> a));
-
         Map<UUID, Faculty> facultyByUserId = facultyRepository.findAllWithDetails(false).stream()
                 .collect(Collectors.toMap(f -> f.getUser().getId(), Function.identity(), (a, b) -> a));
 
@@ -225,7 +183,6 @@ public class AdminService {
                 .map(account -> toUserSummary(
                         account,
                         profileByUserId.get(account.getId()),
-                        adminByUserId.get(account.getId()),
                         facultyByUserId.get(account.getId()),
                         studentByUserId.get(account.getId())))
                 .filter(summary -> matchesRoleFilter(summary, normalizedRole))
@@ -233,117 +190,125 @@ public class AdminService {
                 .toList();
     }
 
-    public List<AdminResponse> listAdmins(boolean activeOnly) {
+    public List<AdminResponse> listAdmins(UUID actorAdminId, boolean activeOnly) {
+        requireSuperAdmin(actorAdminId, "Only the Super Admin can view the administrator list");
         return adminRepository.findAllWithDetails(activeOnly).stream()
+                .filter(admin -> !admin.isSuperAdmin())
                 .map(AdminResponse::from)
                 .toList();
     }
 
     @Transactional
-    public AdminResponse grantAdmin(UUID actorUserId, GrantAdminRequest request) {
+    public AdminResponse grantAdmin(UUID actorAdminId, GrantAdminRequest request) {
         Objects.requireNonNull(request, "GrantAdminRequest is required");
-        Account actorAccount = findActiveAccount(actorUserId, "Actor");
-        Admin actorAdmin = findActiveAdminByUserId(actorAccount.getId());
+        Admin actorAdmin = requireSuperAdmin(actorAdminId, "Only the Super Admin can create administrator accounts");
 
-        boolean grantSuperAdmin = Boolean.TRUE.equals(request.superAdmin());
-        if (grantSuperAdmin && !actorAdmin.isSuperAdmin()) {
-            throw new IllegalArgumentException("Only a super admin can grant super admin privileges");
+        String loginId = Admin.normalizeLoginId(request.loginId());
+        if (adminRepository.existsByLoginIdIgnoreCase(loginId)) {
+            throw new DuplicateResourceException("An admin account already exists for login ID: " + loginId);
         }
 
-        Account targetUser = findActiveAccount(request.userId(), "Target user");
-        Admin admin = adminRepository.findByUserIdWithDetails(targetUser.getId())
-                .map(existing -> {
-                    if (existing.isActive()) {
-                        throw new DuplicateResourceException("User already holds active admin access");
-                    }
-                    existing.setActive(true);
-                    existing.setSuperAdmin(grantSuperAdmin);
-                    existing.setAssignedBy(actorAccount);
-                    existing.setNotes(request.notes());
-                    return existing;
-                })
-                .orElseGet(() -> new Admin(targetUser, grantSuperAdmin, actorAccount, request.notes()));
+        String rawPassword = validateRawPassword(request.password());
+        String passwordHash = passwordEncoder.encode(rawPassword);
 
-        Admin saved = adminRepository.saveAndFlush(admin);
+        // Standard admins only; Super Admin is provisioned exclusively from server config.
+        Admin created = new Admin(
+                loginId,
+                request.displayName(),
+                passwordHash,
+                false,
+                actorAdmin,
+                request.notes());
+
+        Admin saved = adminRepository.saveAndFlush(created);
         Admin reloaded = adminRepository.findByIdWithDetails(saved.getId()).orElse(saved);
 
-        String targetLabel = targetUser.getPrimaryEmail() != null
-                ? targetUser.getPrimaryEmail()
-                : targetUser.getId().toString();
         recordAudit(
-                actorAccount,
+                actorAdmin,
                 "GRANT_ADMIN",
                 "ADMIN",
                 reloaded.getId().toString(),
-                (grantSuperAdmin ? "Granted SUPER_ADMIN to " : "Granted ADMIN to ") + targetLabel);
+                "Created admin " + reloaded.getLoginId());
         return AdminResponse.from(reloaded);
     }
 
     @Transactional
-    public AdminResponse updateAdminStatus(UUID actorUserId, Long adminId, AdminStatusRequest request) {
+    public AdminResponse updateAdminStatus(UUID actorAdminId, UUID targetAdminId, AdminStatusRequest request) {
         Objects.requireNonNull(request, "AdminStatusRequest is required");
-        if (adminId == null || adminId <= 0) {
-            throw new IllegalArgumentException("Admin id must be a positive number");
-        }
+        Objects.requireNonNull(targetAdminId, "Target admin id is required");
 
-        Account actorAccount = findActiveAccount(actorUserId, "Actor");
-        Admin actorAdmin = findActiveAdminByUserId(actorAccount.getId());
-        Admin target = adminRepository.findByIdWithDetails(adminId)
-                .orElseThrow(() -> new ResourceNotFoundException("Admin record not found with id: " + adminId));
+        Admin actorAdmin = requireSuperAdmin(actorAdminId, "Only the Super Admin can change administrator status");
+        Admin target = adminRepository.findByIdWithDetails(targetAdminId)
+                .orElseThrow(() -> new ResourceNotFoundException("Admin record not found with id: " + targetAdminId));
+
+        if (target.isSuperAdmin()) {
+            throw new IllegalArgumentException(
+                    "Super Admin status is controlled by server configuration and cannot be modified");
+        }
+        if (target.getId().equals(actorAdmin.getId())) {
+            throw new IllegalArgumentException("Super Admin cannot revoke their own access");
+        }
 
         boolean nextActive = request.active();
-        if (target.isSuperAdmin() && !actorAdmin.isSuperAdmin()) {
-            throw new IllegalArgumentException("Only a super admin can modify another super admin");
-        }
-        if (!nextActive && target.getUser().getId().equals(actorAccount.getId())) {
-            throw new IllegalArgumentException("Admins cannot revoke their own admin access");
-        }
-        if (!nextActive && target.isSuperAdmin() && target.isActive()
-                && adminRepository.countBySuperAdminTrueAndActiveTrue() <= 1) {
-            throw new IllegalArgumentException("Cannot deactivate the last active super admin");
-        }
-
         target.setActive(nextActive);
         Admin saved = adminRepository.saveAndFlush(target);
 
         recordAudit(
-                actorAccount,
+                actorAdmin,
                 nextActive ? "ACTIVATE_ADMIN" : "REVOKE_ADMIN",
                 "ADMIN",
                 saved.getId().toString(),
-                (nextActive ? "Activated admin access for " : "Revoked admin access for ")
-                        + saved.getUser().getPrimaryEmail());
+                (nextActive ? "Activated admin access for " : "Revoked admin access for ") + saved.getLoginId());
+        return AdminResponse.from(saved);
+    }
+
+    @Transactional
+    public AdminResponse resetAdminPassword(
+            UUID actorAdminId,
+            UUID targetAdminId,
+            ResetAdminPasswordRequest request) {
+        Objects.requireNonNull(request, "ResetAdminPasswordRequest is required");
+        Objects.requireNonNull(targetAdminId, "Target admin id is required");
+
+        Admin actorAdmin = requireSuperAdmin(actorAdminId, "Only the Super Admin can reset administrator passwords");
+        Admin target = adminRepository.findByIdWithDetails(targetAdminId)
+                .orElseThrow(() -> new ResourceNotFoundException("Admin record not found with id: " + targetAdminId));
+
+        if (target.isSuperAdmin()) {
+            throw new IllegalArgumentException(
+                    "Super Admin password can only be rotated through encrypted server configuration");
+        }
+
+        String rawPassword = validateRawPassword(request.password());
+        target.setPasswordHash(passwordEncoder.encode(rawPassword));
+        Admin saved = adminRepository.saveAndFlush(target);
+
+        recordAudit(
+                actorAdmin,
+                "RESET_ADMIN_PASSWORD",
+                "ADMIN",
+                saved.getId().toString(),
+                "Reset password for " + saved.getLoginId());
         return AdminResponse.from(saved);
     }
 
     @Transactional
     public AdminUserSummaryResponse updateAccountStatus(
-            UUID actorUserId,
+            UUID actorAdminId,
             UUID targetUserId,
             AccountStatusRequest request) {
         Objects.requireNonNull(request, "AccountStatusRequest is required");
         Objects.requireNonNull(targetUserId, "Target user id is required");
 
-        Account actorAccount = findActiveAccount(actorUserId, "Actor");
-        findActiveAdminByUserId(actorAccount.getId());
-
+        Admin actorAdmin = findActiveAdmin(actorAdminId);
         Account target = accountRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found with id: " + targetUserId));
-
-        if (target.getId().equals(actorAccount.getId()) && request.status() != Account.Status.ACTIVE) {
-            throw new IllegalArgumentException("Admins cannot suspend or deactivate their own account");
-        }
-        Admin targetAdmin = adminRepository.findByUserId(targetUserId).orElse(null);
-        if (targetAdmin != null && targetAdmin.isActive() && targetAdmin.isSuperAdmin()
-                && request.status() != Account.Status.ACTIVE) {
-            throw new IllegalArgumentException("Cannot suspend or deactivate an active super admin account");
-        }
 
         target.changeAccountStatus(request.status(), Instant.now());
         Account saved = accountRepository.saveAndFlush(target);
 
         recordAudit(
-                actorAccount,
+                actorAdmin,
                 "UPDATE_ACCOUNT_STATUS",
                 "ACCOUNT",
                 saved.getId().toString(),
@@ -352,21 +317,18 @@ public class AdminService {
         return toUserSummary(
                 saved,
                 profileRepository.findById(saved.getId()).orElse(null),
-                targetAdmin,
                 facultyRepository.findByUserIdWithDetails(saved.getId()).orElse(null),
                 studentRepository.findByUserIdWithDetails(saved.getId()).orElse(null));
     }
 
     @Transactional
-    public StudentResponse toggleStudentCr(UUID actorUserId, Long studentId, ToggleCrRequest request) {
+    public StudentResponse toggleStudentCr(UUID actorAdminId, Long studentId, ToggleCrRequest request) {
         Objects.requireNonNull(request, "ToggleCrRequest is required");
         if (studentId == null || studentId <= 0) {
             throw new IllegalArgumentException("Student id must be a positive number");
         }
 
-        Account actorAccount = findActiveAccount(actorUserId, "Actor");
-        findActiveAdminByUserId(actorAccount.getId());
-
+        Admin actorAdmin = findActiveAdmin(actorAdminId);
         Student student = studentRepository.findByIdWithDetails(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + studentId));
 
@@ -384,12 +346,11 @@ public class AdminService {
         Student saved = studentRepository.saveAndFlush(student);
 
         recordAudit(
-                actorAccount,
+                actorAdmin,
                 assignCr ? "GRANT_CR" : "REVOKE_CR",
                 "STUDENT",
                 saved.getId().toString(),
-                (assignCr ? "Assigned CR permissions to " : "Removed CR permissions from ")
-                        + saved.getRollNumber());
+                (assignCr ? "Assigned CR permissions to " : "Removed CR permissions from ") + saved.getRollNumber());
         return StudentResponse.from(saved);
     }
 
@@ -400,38 +361,46 @@ public class AdminService {
                 .toList();
     }
 
-    private void recordAudit(Account actor, String action, String targetType, String targetId, String summary) {
+    private void recordAudit(Admin actor, String action, String targetType, String targetId, String summary) {
         auditLogRepository.save(new AdminAuditLog(actor, action, targetType, targetId, summary));
     }
 
-    private Admin findActiveAdminByUserId(UUID userId) {
-        Admin admin = adminRepository.findByUserId(userId)
-                .orElseThrow(() -> new IllegalArgumentException("Active admin privileges are required"));
+    private Admin findActiveAdmin(UUID adminId) {
+        if (adminId == null) {
+            throw new IllegalArgumentException("Admin id is required");
+        }
+        Admin admin = adminRepository.findById(adminId)
+                .orElseThrow(() -> new ResourceNotFoundException("Admin account not found with id: " + adminId));
         if (!admin.isActive()) {
-            throw new IllegalArgumentException("Admin privileges for this account have been revoked");
+            throw new AccessDeniedException("Admin privileges for this operator have been revoked");
         }
         return admin;
     }
 
-    private Account findActiveAccount(UUID userId, String label) {
-        Objects.requireNonNull(userId, label + " user id is required");
-        Account account = accountRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException(label + " account not found with id: " + userId));
-        if (account.getAccountStatus() != Account.Status.ACTIVE) {
-            throw new IllegalArgumentException(label + " account is not active");
+    private Admin requireSuperAdmin(UUID adminId, String errorMessage) {
+        Admin actor = findActiveAdmin(adminId);
+        if (!actor.isSuperAdmin()) {
+            throw new AccessDeniedException(errorMessage);
         }
-        return account;
+        return actor;
+    }
+
+    private static String validateRawPassword(String rawPassword) {
+        if (rawPassword == null || rawPassword.isBlank()) {
+            throw new IllegalArgumentException("Password is required");
+        }
+        if (rawPassword.length() < MIN_PASSWORD_LENGTH || rawPassword.length() > MAX_PASSWORD_LENGTH) {
+            throw new IllegalArgumentException(
+                    "Password must be between " + MIN_PASSWORD_LENGTH + " and " + MAX_PASSWORD_LENGTH + " characters");
+        }
+        return rawPassword;
     }
 
     private static AdminUserSummaryResponse toUserSummary(
             Account account,
             Profile profile,
-            Admin admin,
             Faculty faculty,
             Student student) {
-        boolean isAdmin = admin != null && admin.isActive();
-        boolean isSuperAdmin = isAdmin && admin.isSuperAdmin();
-
         return new AdminUserSummaryResponse(
                 account.getId(),
                 account.getPrimaryEmail(),
@@ -443,9 +412,6 @@ public class AdminService {
                 profile == null ? null : profile.getBranch(),
                 profile == null ? null : profile.getPhoneNumber(),
                 profile == null ? null : profile.getAvatarUrl(),
-                isAdmin,
-                isSuperAdmin,
-                admin == null ? null : admin.getId(),
                 faculty != null,
                 faculty == null ? null : faculty.getId(),
                 faculty == null ? null : faculty.getDepartment().getCode(),
@@ -465,12 +431,11 @@ public class AdminService {
     private static boolean matchesRoleFilter(AdminUserSummaryResponse u, String role) {
         return switch (role) {
             case "ALL" -> true;
-            case "ADMIN" -> u.admin();
             case "FACULTY" -> u.faculty();
             case "STUDENT" -> u.student();
             case "PENDING_STUDENT" -> u.student() && u.studentVerificationStatus() == StudentVerificationStatus.PENDING;
             case "CR" -> u.student() && u.cr();
-            case "UNASSIGNED" -> !u.admin() && !u.faculty() && !u.student();
+            case "UNASSIGNED" -> !u.faculty() && !u.student();
             default -> true;
         };
     }

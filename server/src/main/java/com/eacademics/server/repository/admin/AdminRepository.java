@@ -1,6 +1,6 @@
-package com.eacademics.server.repository;
+package com.eacademics.server.repository.admin;
 
-import com.eacademics.server.entity.Admin;
+import com.eacademics.server.entity.admin.Admin;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,37 +8,32 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface AdminRepository extends JpaRepository<Admin, Long> {
+/**
+ * Persistence gateway for standalone Admin Console operator accounts.
+ */
+public interface AdminRepository extends JpaRepository<Admin, UUID> {
 
-    boolean existsByUserId(UUID userId);
+    Optional<Admin> findByLoginIdIgnoreCase(String loginId);
 
-    boolean existsByUserIdAndActiveTrue(UUID userId);
+    boolean existsByLoginIdIgnoreCase(String loginId);
+
+    boolean existsBySuperAdminTrue();
 
     boolean existsBySuperAdminTrueAndActiveTrue();
 
     long countBySuperAdminTrueAndActiveTrue();
 
-    Optional<Admin> findByUserId(UUID userId);
+    Optional<Admin> findFirstBySuperAdminTrueOrderByCreatedAtAsc();
 
     @Query("""
             SELECT a FROM Admin a
-            JOIN FETCH a.user u
             LEFT JOIN FETCH a.assignedBy
             WHERE a.id = :id
             """)
-    Optional<Admin> findByIdWithDetails(@Param("id") Long id);
+    Optional<Admin> findByIdWithDetails(@Param("id") UUID id);
 
     @Query("""
             SELECT a FROM Admin a
-            JOIN FETCH a.user u
-            LEFT JOIN FETCH a.assignedBy
-            WHERE u.id = :userId
-            """)
-    Optional<Admin> findByUserIdWithDetails(@Param("userId") UUID userId);
-
-    @Query("""
-            SELECT a FROM Admin a
-            JOIN FETCH a.user u
             LEFT JOIN FETCH a.assignedBy
             WHERE (:activeOnly = false OR a.active = true)
             ORDER BY a.superAdmin DESC, a.createdAt ASC, a.id ASC

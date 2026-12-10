@@ -17,6 +17,7 @@ import com.eacademics.server.entity.ClassEnrollment;
 import com.eacademics.server.entity.FacultyClass;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.TimetableSlot;
+import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.AttendanceSessionStatus;
 import com.eacademics.server.enums.AttendanceStatus;
 import com.eacademics.server.enums.SessionType;
@@ -30,6 +31,7 @@ import com.eacademics.server.repository.ClassEnrollmentRepository;
 import com.eacademics.server.repository.FacultyClassRepository;
 import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.StudentRepository;
+import com.eacademics.server.repository.admin.AdminRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -48,6 +50,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,6 +78,7 @@ public class AttendanceSessionService {
     private final StudentRepository studentRepository;
     private final FacultyRepository facultyRepository;
     private final AccountRepository accountRepository;
+    private final AdminRepository adminRepository;
 
     private final byte[] otpHmacKeyBytes;
     private final int defaultOtpValidityMinutes;
@@ -84,6 +88,7 @@ public class AttendanceSessionService {
     private final double maxGpsAccuracyMeters;
     private final long maxGpsFixAgeSeconds;
 
+    @Autowired
     public AttendanceSessionService(
             AttendanceSessionRepository sessionRepository,
             AttendanceRecordRepository recordRepository,
@@ -94,6 +99,7 @@ public class AttendanceSessionService {
             StudentRepository studentRepository,
             FacultyRepository facultyRepository,
             AccountRepository accountRepository,
+            AdminRepository adminRepository,
             @Value("${app.attendance.otp.hmac-secret}") String otpHmacSecret,
             @Value("${app.attendance.otp.default-validity-minutes:5}") int defaultOtpValidityMinutes,
             @Value("${app.attendance.geofence.default-lat:24.9225}") double defaultGeofenceLat,
@@ -110,6 +116,7 @@ public class AttendanceSessionService {
         this.studentRepository = studentRepository;
         this.facultyRepository = facultyRepository;
         this.accountRepository = accountRepository;
+        this.adminRepository = adminRepository;
         this.otpHmacKeyBytes = otpHmacSecret.getBytes(StandardCharsets.UTF_8);
         this.defaultOtpValidityMinutes = defaultOtpValidityMinutes;
         this.defaultGeofenceLat = defaultGeofenceLat;
@@ -117,6 +124,43 @@ public class AttendanceSessionService {
         this.defaultGeofenceRadiusMeters = defaultGeofenceRadiusMeters;
         this.maxGpsAccuracyMeters = maxGpsAccuracyMeters;
         this.maxGpsFixAgeSeconds = maxGpsFixAgeSeconds;
+    }
+
+    public AttendanceSessionService(
+            AttendanceSessionRepository sessionRepository,
+            AttendanceRecordRepository recordRepository,
+            AttendanceOtpAttemptService otpAttemptService,
+            FacultyClassRepository facultyClassRepository,
+            ClassEnrollmentRepository enrollmentRepository,
+            TimetableSlotService timetableSlotService,
+            StudentRepository studentRepository,
+            FacultyRepository facultyRepository,
+            AccountRepository accountRepository,
+            String otpHmacSecret,
+            int defaultOtpValidityMinutes,
+            double defaultGeofenceLat,
+            double defaultGeofenceLng,
+            int defaultGeofenceRadiusMeters,
+            double maxGpsAccuracyMeters,
+            long maxGpsFixAgeSeconds) {
+        this(
+                sessionRepository,
+                recordRepository,
+                otpAttemptService,
+                facultyClassRepository,
+                enrollmentRepository,
+                timetableSlotService,
+                studentRepository,
+                facultyRepository,
+                accountRepository,
+                null,
+                otpHmacSecret,
+                defaultOtpValidityMinutes,
+                defaultGeofenceLat,
+                defaultGeofenceLng,
+                defaultGeofenceRadiusMeters,
+                maxGpsAccuracyMeters,
+                maxGpsFixAgeSeconds);
     }
 
     @Transactional
@@ -335,14 +379,19 @@ public class AttendanceSessionService {
 
     @Transactional
     public AttendanceRecordResponse overrideAttendance(Long sessionId, OverrideAttendanceRequest request) {
+        return overrideAttendance(sessionId, request, null);
+    }
+
+    @Transactional
+    public AttendanceRecordResponse overrideAttendance(
+            Long sessionId,
+            OverrideAttendanceRequest request,
+            UUID actorAdminId) {
         Objects.requireNonNull(request, "OverrideAttendanceRequest is required");
         AttendanceSession session = findSessionOrThrow(sessionId);
         if (session.getStatus() == AttendanceSessionStatus.CANCELLED) {
             throw new IllegalArgumentException("Cannot override attendance on a cancelled session");
         }
-
-        Account actor = findActiveAccount(request.actorUserId(), "Actor");
-        verifyOverrideAuthority(session, actor, Boolean.TRUE.equals(request.adminOverride()));
 
         if (request.studentId() <= 0) {
             throw new IllegalArgumentException("Student id must be a positive number");
@@ -355,13 +404,30 @@ public class AttendanceSessionService {
         validateStudentClassEligibility(session.getFacultyClass(), student);
 
         Instant now = Instant.now();
-        AttendanceRecord record = recordRepository.findBySessionIdAndStudentIdWithDetails(sessionId, student.getId())
-                .map(existing -> {
-                    existing.applyFacultyAction(request.status(), actor, request.reason(), now);
-                    return existing;
-                })
-                .orElseGet(() -> AttendanceRecord.createByFacultyAction(
-                        session, student, request.status(), actor, request.reason(), now));
+        AttendanceRecord record;
+        if (actorAdminId != null) {
+            Admin actorAdmin = findActiveAdmin(actorAdminId);
+            record = recordRepository.findBySessionIdAndStudentIdWithDetails(sessionId, student.getId())
+                    .map(existing -> {
+                        existing.applyAdminAction(request.status(), actorAdmin, request.reason(), now);
+                        return existing;
+                    })
+                    .orElseGet(() -> AttendanceRecord.createByAdminAction(
+                            session, student, request.status(), actorAdmin, request.reason(), now));
+        } else {
+            if (request.actorUserId() == null) {
+                throw new IllegalArgumentException("Actor user id is required");
+            }
+            Account actor = findActiveAccount(request.actorUserId(), "Actor");
+            verifyOverrideAuthority(session, actor, Boolean.TRUE.equals(request.adminOverride()));
+            record = recordRepository.findBySessionIdAndStudentIdWithDetails(sessionId, student.getId())
+                    .map(existing -> {
+                        existing.applyFacultyAction(request.status(), actor, request.reason(), now);
+                        return existing;
+                    })
+                    .orElseGet(() -> AttendanceRecord.createByFacultyAction(
+                            session, student, request.status(), actor, request.reason(), now));
+        }
 
         AttendanceRecord saved = recordRepository.saveAndFlush(record);
         AttendanceRecord reloaded = recordRepository.findByIdWithDetails(saved.getId()).orElse(saved);
@@ -825,12 +891,29 @@ public class AttendanceSessionService {
     }
 
     private Account findActiveAccount(UUID userId, String label) {
-        Objects.requireNonNull(userId, label + " user id is required");
+        if (userId == null) {
+            throw new IllegalArgumentException(label + " user id is required");
+        }
         Account account = accountRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException(label + " account not found with id: " + userId));
         if (account.getAccountStatus() != Account.Status.ACTIVE) {
             throw new IllegalArgumentException(label + " account is not active");
         }
         return account;
+    }
+
+    private Admin findActiveAdmin(UUID adminId) {
+        if (adminId == null) {
+            throw new IllegalArgumentException("Admin id is required");
+        }
+        if (adminRepository == null) {
+            throw new IllegalStateException("Admin repository is not configured");
+        }
+        Admin admin = adminRepository.findById(adminId)
+                .orElseThrow(() -> new ResourceNotFoundException("Admin account not found with id: " + adminId));
+        if (!admin.isActive()) {
+            throw new IllegalArgumentException("Admin account is not active");
+        }
+        return admin;
     }
 }

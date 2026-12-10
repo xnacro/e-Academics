@@ -7,7 +7,6 @@ import jakarta.validation.constraints.Size;
 import java.util.UUID;
 
 public record OverrideAttendanceRequest(
-        @NotNull(message = "Actor user id is required")
         UUID actorUserId,
 
         @NotNull(message = "Student id is required")

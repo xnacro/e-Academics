@@ -1,5 +1,8 @@
-package com.eacademics.server.dto;
+package com.eacademics.server.dto.admin;
 
+/**
+ * High-level governance metrics for the Admin Console dashboard.
+ */
 public record AdminOverviewResponse(
         long totalAccounts,
         long activeAccounts,
