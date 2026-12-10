@@ -7,7 +7,7 @@ pipeline-when:
 
 images:
   maven:
-    image: maven:3.9.13-eclipse-temurin-21
+    image: maven:3.10.2-eclipse-temurin-21-noble
     auth:
       username: << env.DOCKER_USER >>
       password: << env.DOCKER_PASS >>
@@ -22,17 +22,11 @@ jobs:
     steps:
       - mvn -B -f server/pom.xml clean package -DskipTests=true
 
-      - >-
-        JAR_FILE="$(find server/target -maxdepth 1 -type f -name '*.jar' ! -name '*.original' | head -n 1)";
-        test -n "$JAR_FILE";
-        mkdir -p pipeline-artifacts;
-        cp "$JAR_FILE" pipeline-artifacts/SNAPSHOT.jar
-
     artifacts:
       upload:
         - type: file
           name: SNAPSHOT.jar
-          file: pipeline-artifacts/SNAPSHOT.jar
+          file: server/target/server-0.0.1-SNAPSHOT.jar
           location: stratus://<< env.BUCKET_NAME >>/
 
   catalyst-deploy:
@@ -42,7 +36,7 @@ jobs:
         - success
 
     steps:
-      - npm install -g zcatalyst-cli@beta
+      - npm install -g zcatalyst-cli@1.27.2
 
       - >-
         catalyst deploy appsail --name e-academics-backend
@@ -60,6 +54,7 @@ jobs:
           location: stratus://<< env.BUCKET_NAME >>/
 
 stages:
+
   - name: test
     image: maven
     jobs:
