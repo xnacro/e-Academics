@@ -615,11 +615,36 @@
 }
 
 .home-polaroid-frame {
+  position: relative;
   width: 100%;
   aspect-ratio: 16 / 10;
   border-radius: 9px;
   overflow: hidden;
   background: #eaf2ff;
+}
+
+.college-corner-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(19, 24, 35, 0.8);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #ffd43b;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  box-shadow: 0 2px 6px rgba(16, 24, 40, 0.2);
+}
+
+.college-corner-tag svg {
+  font-size: 9.5px;
+  flex-shrink: 0;
 }
 
 .home-polaroid-frame img {
@@ -652,10 +677,10 @@
   text-overflow: ellipsis;
 }
 
-/* 5 Feature Dock Tiles */
+/* 4 Feature Dock Tiles */
 .home-tiles-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -962,6 +987,34 @@
   color: #6b7688;
   font-size: 12px;
   display: inline-flex;
+}
+
+.quick-soon-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(19, 24, 35, 0.1);
+  color: #4b5769;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.future-hub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+
+.future-hub-card h3 {
+  margin: 4px 0 0;
+}
+
+.future-hub-card.highlighted {
+  border-color: #131823;
+  box-shadow: 0 12px 26px rgba(19, 24, 35, 0.11);
 }
 
 /* Today's Classes Card */
@@ -1682,7 +1735,7 @@
     min-height: 100vh;
     border: none;
     box-shadow: none;
-    padding-bottom: 78px;
+    padding-bottom: 96px;
   }
 
   .home-window-bar {
@@ -1772,23 +1825,28 @@
 
   .mobile-bottom-nav {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    left: 10px;
+    right: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
     z-index: 45;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
-    background: rgba(251, 250, 246, 0.96);
-    border-top: 1px solid #e2e0d7;
-    box-shadow: 0 -8px 24px rgba(16, 36, 70, 0.08);
+    padding: 6px;
+    border-radius: 22px;
+    background: rgba(255, 254, 251, 0.88);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.96);
+    box-shadow:
+      0 14px 34px rgba(16, 36, 70, 0.16),
+      0 2px 6px rgba(16, 36, 70, 0.06);
   }
 
   .bottom-nav-item {
     border: none;
     background: transparent;
-    padding: 4px 2px;
-    border-radius: 10px;
+    padding: 5px 2px 4px;
+    border-radius: 16px;
     color: #5d6a7f;
     font: inherit;
     font-size: 10.5px;
@@ -1798,6 +1856,21 @@
     align-items: center;
     gap: 3px;
     cursor: pointer;
+    transition: transform 140ms cubic-bezier(.22, 1.28, .36, 1), color 160ms var(--ease);
+  }
+
+  .bottom-nav-item:active {
+    transform: scale(0.92);
+  }
+
+  .bottom-nav-icon {
+    width: 40px;
+    height: 28px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 180ms var(--ease), color 180ms var(--ease), transform 180ms cubic-bezier(.22, 1.28, .36, 1);
   }
 
   .bottom-nav-item svg {
@@ -1809,8 +1882,11 @@
     font-weight: 800;
   }
 
-  .bottom-nav-item.active svg {
-    color: #075ac8;
+  .bottom-nav-item.active .bottom-nav-icon {
+    background: #131823;
+    color: #ffd43b;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(19, 24, 35, 0.22);
   }
 }
 
@@ -1832,7 +1908,8 @@
   }
 
   .home-quick-card {
-    padding: 11px;
+    padding: 10px 9px;
+    gap: 7px;
     font-size: 12.5px;
   }
 }
@@ -2619,7 +2696,7 @@
 
 .home-skeleton-tiles {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -2697,27 +2774,75 @@
 }
 
 .home-mobile-sticker {
+  position: relative;
   display: none;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 10px 4px 4px;
-  border-radius: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 138px;
+  margin-top: 12px;
+  padding: 6px 6px 8px;
+  border-radius: 14px;
   border: 1px solid #e6e4db;
   background: #ffffff;
-  box-shadow: 0 8px 18px rgba(18, 44, 86, 0.11);
-  transform: rotate(1.6deg);
+  box-shadow:
+    0 12px 26px rgba(18, 44, 86, 0.14),
+    0 3px 8px rgba(18, 44, 86, 0.06);
+  transform: rotate(1.8deg);
   cursor: pointer;
+  text-align: left;
   font: inherit;
-  font-size: 11.5px;
-  font-weight: 800;
   color: #131823;
+  transition: transform 200ms var(--ease), box-shadow 200ms var(--ease);
 }
 
-.home-mobile-sticker img {
-  width: 34px;
-  height: 24px;
-  border-radius: 7px;
+.home-mobile-sticker:hover,
+.home-mobile-sticker:active {
+  transform: rotate(0deg) translateY(-1px);
+}
+
+.home-mobile-sticker-tape {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 36px;
+  height: 11px;
+  border-radius: 3px;
+  transform: translateX(-50%) rotate(-1.5deg);
+  background: rgba(255, 212, 59, 0.9);
+  box-shadow: 0 2px 4px rgba(19, 24, 35, 0.08);
+}
+
+.home-mobile-sticker-frame {
+  position: relative;
+  width: 100%;
+  height: 70px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #eaf2ff;
+}
+
+.home-mobile-sticker-frame img {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
+  display: block;
+}
+
+.home-mobile-sticker-meta {
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.home-mobile-sticker-meta strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: #131823;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .home-hero-polaroid-pin {
@@ -3028,7 +3153,7 @@
   }
 
   .home-hero-banner {
-    height: 76px;
+    height: 84px;
     padding: 12px 14px;
   }
 
@@ -3038,8 +3163,9 @@
   }
 
   .home-hero-overlap-row {
-    margin-top: -30px;
-    margin-bottom: 8px;
+    align-items: flex-start;
+    margin-top: -32px;
+    margin-bottom: 6px;
   }
 
   .home-hero-avatar-ring .avatar-circle {
@@ -3239,23 +3365,22 @@
 
 @media (max-width: 420px) {
   .home-tiles-row {
-    gap: 5px;
+    gap: 8px;
   }
 
   .home-tile {
-    padding: 9px 2px;
-    border-radius: 13px;
+    padding: 10px 4px;
+    border-radius: 14px;
   }
 
   .home-tile-icon {
-    width: 34px;
-    height: 34px;
-    font-size: 15px;
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
   }
 
   .home-tile-label {
-    font-size: 10px;
-    letter-spacing: -0.02em;
+    font-size: 11px;
   }
 
   .home-role-badge {
@@ -3267,6 +3392,23 @@
     height: 29px;
     padding: 0 10px;
     font-size: 11.5px;
+  }
+
+  .home-quick-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+
+  .home-quick-card {
+    font-size: 12px;
+    gap: 6px;
+  }
+
+  .quick-soon-badge {
+    padding: 2px 6px;
+    font-size: 9.5px;
   }
 }
 

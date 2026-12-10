@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Icon } from '../../../components/Icon'
 import { formatBranchShort } from '../../auth/data/campusOptions'
 import {
@@ -10,6 +10,7 @@ import {
   attendanceStatusTone,
   formatAttendanceStatus,
   formatClassMode,
+  formatSessionDateHeading,
   formatTimeRange,
   shortBatch,
 } from '../utils/campusFormat'
@@ -226,6 +227,31 @@ export function StudentAcademicPanel({
   const [joinCode, setJoinCode] = useState('')
   const [joinBusy, setJoinBusy] = useState(false)
   const [joinMsg, setJoinMsg] = useState(null)
+  const [historyFilter, setHistoryFilter] = useState('ALL')
+
+  const filteredHistory = useMemo(
+    () =>
+      (history || []).filter((rec) => {
+        if (historyFilter === 'PRESENT') {
+          return rec.status === 'PRESENT' || rec.status === 'MANUAL_OVERRIDE' || rec.status === 'PENDING_VERIFICATION'
+        }
+        if (historyFilter === 'ABSENT') {
+          return rec.status === 'ABSENT'
+        }
+        return true
+      }),
+    [history, historyFilter],
+  )
+
+  const groupedHistory = useMemo(() => {
+    const groups = new Map()
+    for (const rec of filteredHistory) {
+      const key = rec.sessionDate || 'Unknown Date'
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(rec)
+    }
+    return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+  }, [filteredHistory])
 
   async function handleJoinClass(event) {
     event.preventDefault()
@@ -317,7 +343,7 @@ export function StudentAcademicPanel({
           </div>
 
           <div className="home-panel-grid">
-            <div className="bento-card">
+            <div id="academic-subjects" className="bento-card campus-scroll-target">
               <div className="home-section-head">
                 <h3>Join Subject by Code</h3>
               </div>
@@ -355,27 +381,70 @@ export function StudentAcademicPanel({
               </div>
             </div>
 
-            <div className="bento-card">
+            <div id="academic-reports" className="bento-card campus-live-card campus-scroll-target">
               <div className="home-section-head">
-                <h3>Recent Attendance History</h3>
+                <div>
+                  <h3>Attendance History ({filteredHistory.length})</h3>
+                  <p className="campus-subtext">Grouped date-wise</p>
+                </div>
+                <div className="campus-chip-row">
+                  {[
+                    { id: 'ALL', label: 'All' },
+                    { id: 'PRESENT', label: 'Present' },
+                    { id: 'ABSENT', label: 'Absent' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`campus-filter-chip ${historyFilter === opt.id ? 'active' : ''}`}
+                      onClick={() => setHistoryFilter(opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              {history.length === 0 ? (
-                <p className="campus-subtext">No attendance submissions yet.</p>
+              {groupedHistory.length === 0 ? (
+                <p className="campus-subtext">
+                  {history.length === 0 ? 'No attendance submissions yet.' : `No ${historyFilter.toLowerCase()} records yet.`}
+                </p>
               ) : (
-                <div className="campus-history-list">
-                  {history.slice(0, 8).map((rec) => (
-                    <div key={rec.id} className="campus-history-row">
-                      <div>
-                        <strong>{rec.subjectName}</strong>
-                        <div className="campus-subtext">
-                          {rec.sessionDate} · {formatTimeRange(rec.scheduledStart, rec.scheduledEnd)} · {formatClassMode(rec.classModeLabel)}
+                <div className="report-date-groups">
+                  {groupedHistory.map(([dateKey, dayRecords]) => {
+                    const dayPresent = dayRecords.filter((r) => r.status !== 'ABSENT').length
+                    return (
+                      <div key={dateKey} className="report-date-group">
+                        <div className="report-date-head">
+                          <span className="report-date-label">
+                            <Icon name="calendar" />
+                            <strong>{formatSessionDateHeading(dateKey)}</strong>
+                          </span>
+                          <span className={`campus-pill ${dayPresent === dayRecords.length ? 'ok' : ''}`}>
+                            {dayPresent}/{dayRecords.length} present
+                          </span>
+                        </div>
+                        <div className="campus-history-list">
+                          {dayRecords.map((rec) => (
+                            <div key={rec.id} className="campus-history-row">
+                              <div>
+                                <strong>{rec.subjectName}</strong>
+                                <div className="campus-meta-pills">
+                                  <span className="campus-meta-chip">
+                                    <Icon name="calendar" />
+                                    {formatTimeRange(rec.scheduledStart, rec.scheduledEnd)}
+                                  </span>
+                                  <span className="campus-tag">{formatClassMode(rec.classModeLabel)}</span>
+                                </div>
+                              </div>
+                              <span className={`campus-pill ${attendanceStatusTone(rec.status)}`}>
+                                {formatAttendanceStatus(rec.status)}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
-                      <span className={`campus-pill ${attendanceStatusTone(rec.status)}`}>
-                        {formatAttendanceStatus(rec.status)}
-                      </span>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </div>

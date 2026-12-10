@@ -36,25 +36,24 @@ import {
 import './home.css'
 
 const FEATURE_TILES = [
-  { id: 'attendance', label: 'Attendance', icon: 'calendarCheck', tab: 'academic', tone: 'blue' },
-  { id: 'courses', label: 'Subjects', icon: 'book', tab: 'academic', tone: 'amber' },
-  { id: 'academic', label: 'Academic', icon: 'barChart', tab: 'academic', tone: 'mint' },
-  { id: 'timetable', label: 'Timetable', icon: 'clipboard', tab: 'calendar', tone: 'purple' },
-  { id: 'more', label: 'Profile', icon: 'grid', tab: 'profile', tone: 'pink' },
+  { id: 'subjects', label: 'Subjects', icon: 'book', tab: 'academic', anchorId: 'academic-subjects', tone: 'blue' },
+  { id: 'reports', label: 'Reports', icon: 'barChart', tab: 'academic', anchorId: 'academic-reports', tone: 'mint' },
+  { id: 'timetable', label: 'Timetable', icon: 'calendar', tab: 'calendar', tone: 'purple' },
+  { id: 'profile', label: 'Profile', icon: 'user', tab: 'profile', tone: 'amber' },
 ]
 
-const QUICK_ACTIONS = [
-  { id: 'subjects', label: 'Subjects & Join', icon: 'book', tone: 'blue', tab: 'academic' },
-  { id: 'timetable', label: 'Timetable', icon: 'calendar', tone: 'green', tab: 'calendar' },
-  { id: 'history', label: 'Attendance Log', icon: 'layers', tone: 'amber', tab: 'academic' },
-  { id: 'community', label: 'Campus Card', icon: 'bell', tone: 'purple', tab: 'community' },
+const FUTURE_MENU_ITEMS = [
+  { id: 'messages', label: 'Messages', icon: 'message', tone: 'blue', tab: 'community', desc: 'Direct class chats & updates' },
+  { id: 'community', label: 'Community', icon: 'users', tone: 'purple', tab: 'community', desc: 'Campus clubs & peer feed' },
+  { id: 'syllabus', label: 'Syllabus', icon: 'layers', tone: 'amber', tab: 'community', desc: 'Branch & semester modules' },
+  { id: 'connect', label: 'Connect', icon: 'link', tone: 'green', tab: 'community', desc: 'Peers, seniors & mentors' },
 ]
 
 const NAV_ITEMS = [
   { id: 'home', label: 'Home', icon: 'home', dot: 'blue' },
-  { id: 'academic', label: 'Academic', icon: 'cap', dot: 'amber' },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar', dot: 'mint' },
-  { id: 'community', label: 'Community', icon: 'users', dot: 'purple' },
+  { id: 'academic', label: 'Classes', icon: 'cap', dot: 'amber' },
+  { id: 'calendar', label: 'Routine', icon: 'calendar', dot: 'mint' },
+  { id: 'community', label: 'Connect', icon: 'sparkles', dot: 'purple' },
   { id: 'profile', label: 'Profile', icon: 'user', dot: 'pink' },
 ]
 
@@ -143,7 +142,7 @@ function WorkspaceSkeleton() {
       </div>
       <div className="home-skeleton-card" />
       <div className="home-skeleton-tiles">
-        {[0, 1, 2, 3, 4].map((i) => (
+        {[0, 1, 2, 3].map((i) => (
           <span key={i} className="skel-tile" />
         ))}
       </div>
@@ -215,6 +214,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   const [alertsOpen, setAlertsOpen] = useState(false)
   const [replayKey, setReplayKey] = useState(0)
   const [syncing, setSyncing] = useState(false)
+  const [focusedHubId, setFocusedHubId] = useState(null)
   const [workspace, setWorkspace] = useState({
     loading: true,
     error: '',
@@ -446,8 +446,17 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
           ? `${branchShort} • @${profile.username}`
           : branchShort)
 
-  function openTab(nextTab) {
+  function openTab(nextTab, options = {}) {
+    const { anchorId = null, hubId = null } = options
     setAlertsOpen(false)
+    if (hubId) setFocusedHubId(hubId)
+    if (anchorId) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        })
+      })
+    }
     if (nextTab === tab) return
     setNavState((prev) => {
       const sliced = prev.history.slice(0, prev.index + 1)
@@ -717,10 +726,19 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                             type="button"
                             className="home-mobile-sticker"
                             onClick={() => openTab('profile')}
-                            title="Open campus card"
+                            title="Open college card"
                           >
-                            <img src={campusArt} alt="" />
-                            <span>{collegeShort}</span>
+                            <span className="home-mobile-sticker-tape" aria-hidden="true" />
+                            <div className="home-mobile-sticker-frame">
+                              <img src={campusArt} alt={`${collegeShort} college campus`} />
+                              <span className="college-corner-tag">
+                                <Icon name="building" />
+                                <span>COLLEGE</span>
+                              </span>
+                            </div>
+                            <div className="home-mobile-sticker-meta">
+                              <strong>{collegeShort}</strong>
+                            </div>
                           </button>
                         </div>
 
@@ -769,6 +787,10 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                         <span className="home-tape" aria-hidden="true" />
                         <div className="home-polaroid-frame">
                           <img src={campusArt} alt={`${collegeShort} campus`} />
+                          <span className="college-corner-tag">
+                            <Icon name="building" />
+                            <span>COLLEGE</span>
+                          </span>
                         </div>
                         <div className="home-polaroid-caption">
                           <strong>{collegeShort}</strong>
@@ -828,7 +850,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                     key={tile.id}
                     type="button"
                     className="home-tile"
-                    onClick={() => openTab(tile.tab)}
+                    onClick={() => openTab(tile.tab, { anchorId: tile.anchorId })}
                   >
                     <span className={`home-tile-icon tone-${tile.tone}`}>
                       <Icon name={tile.icon} />
@@ -888,23 +910,22 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
 
                   <div className="home-quick-block">
                     <div className="home-section-head">
-                      <h3>Quick Actions</h3>
+                      <h3>Explore Hub</h3>
+                      <span className="campus-pill warn">Coming Soon</span>
                     </div>
                     <div className="home-quick-grid">
-                      {QUICK_ACTIONS.map((action) => (
+                      {FUTURE_MENU_ITEMS.map((item) => (
                         <button
-                          key={action.id}
+                          key={item.id}
                           type="button"
-                          className={`home-quick-card quick-${action.tone}`}
-                          onClick={() => openTab(action.tab)}
+                          className={`home-quick-card quick-${item.tone}`}
+                          onClick={() => openTab(item.tab, { hubId: item.id })}
                         >
                           <span className="home-quick-icon">
-                            <Icon name={action.icon} />
+                            <Icon name={item.icon} />
                           </span>
-                          <span className="home-quick-label">{action.label}</span>
-                          <span className="home-quick-chevron" aria-hidden="true">
-                            <Icon name="chevronRight" />
-                          </span>
+                          <span className="home-quick-label">{item.label}</span>
+                          <span className="quick-soon-badge">Soon</span>
                         </button>
                       ))}
                     </div>
@@ -1077,9 +1098,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
               <div className="home-panel-head">
                 <div>
                   <h2>
-                    <span className="home-highlight">{collegeShort}</span> Community
+                    <span className="home-highlight">{collegeShort}</span> Hub
                   </h2>
-                  <p>Your campus identity card and peer visibility</p>
+                  <p>Messages, Community, Syllabus &amp; Connect roadmap</p>
                 </div>
                 <button type="button" className="home-back-chip" onClick={() => openTab('home')}>
                   <Icon name="chevronLeft" />
@@ -1088,6 +1109,22 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
               </div>
 
               <div className="home-panel-grid">
+                {FUTURE_MENU_ITEMS.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`bento-card future-hub-card ${focusedHubId === item.id ? 'highlighted' : ''}`}
+                  >
+                    <div className="home-section-head">
+                      <span className={`home-tile-icon tone-${item.tone}`}>
+                        <Icon name={item.icon} />
+                      </span>
+                      <span className="campus-pill warn">Coming Soon</span>
+                    </div>
+                    <h3>{item.label}</h3>
+                    <p className="campus-subtext">{item.desc}</p>
+                  </div>
+                ))}
+
                 <div className="bento-card">
                   <span className="bento-eyebrow">CAMPUS IDENTITY</span>
                   <div className="community-id-head">
@@ -1107,10 +1144,11 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                   </p>
                   <button
                     type="button"
-                    className="pill-btn primary"
+                    className="pill-btn primary compact"
                     onClick={() => openTab('profile')}
                   >
-                    Manage Profile
+                    <Icon name="user" />
+                    <span>View Profile</span>
                   </button>
                 </div>
 
@@ -1120,7 +1158,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                     <img src={campusArt} alt={`${collegeShort} campus`} />
                   </div>
                   <p className="community-note">
-                    Peers in <strong>{branchShort}</strong> at <strong>{collegeShort}</strong> can discover your public handle @{profile?.username || 'student'}.
+                    Peers in <strong>{branchShort}</strong> at <strong>{collegeShort}</strong> will connect here soon.
                   </p>
                 </div>
               </div>
@@ -1167,7 +1205,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                 className={`bottom-nav-item ${active ? 'active' : ''}`}
                 onClick={() => openTab(item.id)}
               >
-                <Icon name={item.icon} />
+                <span className="bottom-nav-icon" aria-hidden="true">
+                  <Icon name={item.icon} />
+                </span>
                 <span>{item.label}</span>
               </button>
             )

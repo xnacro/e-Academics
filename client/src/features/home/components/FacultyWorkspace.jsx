@@ -865,7 +865,7 @@ export function FacultyAcademicPanel({
           }}
         />
       ) : (
-        <div className="bento-card">
+        <div id="academic-subjects" className="bento-card campus-scroll-target">
           <div className="home-section-head">
             <div>
               <h3>My Subjects ({classes.length})</h3>
@@ -1319,7 +1319,7 @@ function FacultySessionReportsCard({
   }
 
   return (
-    <div className="bento-card campus-live-card">
+    <div id="academic-reports" className="bento-card campus-live-card campus-scroll-target">
       <div className="home-section-head">
         <div>
           <h3>Session Reports ({filteredSessions.length})</h3>
