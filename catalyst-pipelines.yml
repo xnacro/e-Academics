@@ -16,7 +16,11 @@ jobs:
 
   unit-test:
     steps:
-      - mvn -B -f server/pom.xml test
+      - >-
+        DB_URL='<< env.CI_DB_URL >>'
+        DB_USERNAME='<< env.CI_DB_USERNAME >>'
+        DB_PASSWORD='<< env.CI_DB_PASSWORD >>'
+        mvn -B -f server/pom.xml test
 
   package:
     steps:
