@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import campusArt from '../../assets/campus.png'
 import { Icon } from '../../components/Icon'
+import { CONNECTION_WAIT_MESSAGE } from '../../services/httpClient'
 import { AvatarPreview } from '../auth/components/AvatarPreview'
 import {
   formatBranchShort,
@@ -258,7 +259,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
       setWorkspace((prev) => ({
         ...prev,
         loading: false,
-        error: err.message || 'Unable to sync campus data.',
+        error: err.message || CONNECTION_WAIT_MESSAGE,
       }))
     } finally {
       syncInFlightRef.current = false
@@ -299,7 +300,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
         setWorkspace((prev) => ({
           ...prev,
           loading: false,
-          error: err.message || 'Unable to load campus data.',
+          error: err.message || CONNECTION_WAIT_MESSAGE,
         }))
       })
     return () => {

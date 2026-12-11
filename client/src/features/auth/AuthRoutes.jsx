@@ -10,6 +10,7 @@ import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { SessionPage } from './pages/SessionPage'
 import { loadProfile } from './services/accountApi'
+import { CONNECTION_WAIT_MESSAGE } from '../../services/httpClient'
 import './auth.css'
 
 const TOKEN_STORAGE_KEY = 'eacademics.auth.token'
@@ -118,7 +119,7 @@ function CampusRoutes() {
         setRestored({
           status: 'error',
           token: restored.token,
-          message: err?.message || 'Unable to reach E-Academics right now.',
+          message: err?.message || CONNECTION_WAIT_MESSAGE,
         })
       })
     return () => {
@@ -203,10 +204,10 @@ function CampusRoutes() {
     const waking = (restored.attempt || 0) > 0
     return <AuthLayout mode="login">
       <WorkspaceLoader
-        title={waking ? 'Waking up campus server…' : 'Loading your workspace…'}
+        title={waking ? 'Still getting things ready…' : 'Loading your workspace…'}
         detail={
           waking
-            ? 'Campus backend took a moment to respond — retrying automatically.'
+            ? 'This is taking a little longer than usual — please wait a moment or refresh the page.'
             : 'Verifying your saved session and loading your campus profile.'
         }
       />
@@ -216,7 +217,7 @@ function CampusRoutes() {
   if (restored.status === 'error') {
     return <AuthLayout mode="login">
       <div className="screen flow" aria-live="polite">
-        <h2>Reconnecting to E-Academics</h2>
+        <h2>Taking a moment to load</h2>
         <p>{restored.message}</p>
         <button
           className="action primary"

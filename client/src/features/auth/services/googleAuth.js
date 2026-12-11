@@ -1,4 +1,6 @@
-export const apiOrigin = (import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? 'http://localhost:5000' : '')).replace(/\/+$/, '')
+import { apiOrigin, CONNECTION_WAIT_MESSAGE } from '../../../services/httpClient'
+
+export { apiOrigin }
 const intentKey = 'eacademics.google.intent'
 export const googleSignInUrl = apiOrigin + '/oauth2/authorization/google'
 
@@ -26,16 +28,18 @@ export function parseGoogleCallback(hash) {
 }
 
 export async function exchangeGoogleSession(code) {
-  if (!code) throw new Error('Missing Google handoff code')
+  if (!code) throw new Error(CONNECTION_WAIT_MESSAGE)
   const response = await fetch(apiOrigin + '/api/auth/token', {
     method: 'POST',
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code }),
+  }).catch(() => {
+    throw new Error(CONNECTION_WAIT_MESSAGE)
   })
-  if (!response.ok) throw new Error('Google session exchange failed')
+  if (!response.ok) throw new Error(CONNECTION_WAIT_MESSAGE)
   const { accessToken } = await response.json()
-  if (!accessToken) throw new Error('Missing access token')
+  if (!accessToken) throw new Error(CONNECTION_WAIT_MESSAGE)
   return accessToken
 }
 

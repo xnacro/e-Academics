@@ -1,4 +1,4 @@
-import { apiOrigin } from './googleAuth'
+import { apiOrigin, CONNECTION_WAIT_MESSAGE } from '../../../services/httpClient'
 
 async function request(path, method, body, token) {
   const headers = {}
@@ -6,7 +6,7 @@ async function request(path, method, body, token) {
   if (token) headers.Authorization = 'Bearer ' + token
   const response = await fetch(apiOrigin + '/api/account/' + path, {
     method, headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined,
-  }).catch(() => { throw new Error('Cannot reach E-Academics. Check your connection and try again.') })
+  }).catch(() => { throw new Error(CONNECTION_WAIT_MESSAGE) })
   if (!response.ok) {
     let payload = null
     try { payload = await response.json() } catch { payload = null }
@@ -16,7 +16,10 @@ async function request(path, method, body, token) {
       403: 'This account cannot complete the request.',
       409: 'That email or username is already in use.',
     }
-    const err = new Error((path !== 'login' && payload?.message) || messages[response.status] || 'The service is unavailable. Please try again.')
+    const fallback = response.status >= 500
+      ? CONNECTION_WAIT_MESSAGE
+      : (path !== 'login' && payload?.message) || messages[response.status] || CONNECTION_WAIT_MESSAGE
+    const err = new Error(fallback)
     err.status = response.status
     err.code = payload?.code
     throw err

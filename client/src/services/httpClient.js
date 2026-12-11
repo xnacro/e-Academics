@@ -1,4 +1,7 @@
-import { apiOrigin } from '../features/auth/services/googleAuth'
+export const apiOrigin = (import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? 'http://localhost:5000' : '')).replace(/\/+$/, '')
+
+export const CONNECTION_WAIT_MESSAGE =
+  'E-Academics is taking a little longer to respond. Please wait a moment or refresh the page and try again.'
 
 export function buildQuery(params) {
   const search = new URLSearchParams()
@@ -18,6 +21,7 @@ export async function parseErrorMessage(response, forbiddenFallback = 'Permissio
   } catch {
     payload = null
   }
+  if (response.status >= 500) return CONNECTION_WAIT_MESSAGE
   if (payload?.fieldErrors && typeof payload.fieldErrors === 'object') {
     const details = Object.values(payload.fieldErrors).filter(Boolean).join(' ')
     if (details) return details
@@ -25,7 +29,7 @@ export async function parseErrorMessage(response, forbiddenFallback = 'Permissio
   if (payload?.message) return payload.message
   if (response.status === 401) return 'Session expired. Please sign in again.'
   if (response.status === 403) return forbiddenFallback
-  return 'Request failed (' + response.status + ')'
+  return 'Something went wrong. Please wait a moment or refresh the page and try again.'
 }
 
 export async function apiRequest(path, method, token, body, forbiddenFallback) {
@@ -39,7 +43,7 @@ export async function apiRequest(path, method, token, body, forbiddenFallback) {
     cache: 'no-store',
     body: body !== undefined ? JSON.stringify(body) : undefined,
   }).catch(() => {
-    throw new Error('Cannot reach E-Academics backend. Check your connection and try again.')
+    throw new Error(CONNECTION_WAIT_MESSAGE)
   })
 
   if (!response.ok) {
@@ -57,7 +61,7 @@ export async function downloadCsvFile(path, token, filename = 'attendance-report
     headers: { Authorization: 'Bearer ' + token },
     cache: 'no-store',
   }).catch(() => {
-    throw new Error('Cannot reach E-Academics backend.')
+    throw new Error(CONNECTION_WAIT_MESSAGE)
   })
 
   if (!response.ok) {
