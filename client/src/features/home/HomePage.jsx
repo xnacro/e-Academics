@@ -155,14 +155,28 @@ function WorkspaceSkeleton() {
   )
 }
 
-async function fetchCampusWorkspace(token) {
+const BACKGROUND_SYNC_MS = 60000
+const FOCUS_SYNC_MIN_GAP_MS = 15000
+
+function resolveCatalogs(token, cachedCatalogs) {
+  const departments = cachedCatalogs?.departments?.length
+    ? Promise.resolve(cachedCatalogs.departments)
+    : listDepartments(token, true)
+  const semesters = cachedCatalogs?.semesters?.length
+    ? Promise.resolve(cachedCatalogs.semesters)
+    : listSemesters(token, true)
+  return [departments, semesters]
+}
+
+async function fetchCampusWorkspace(token, cachedCatalogs = null) {
   const ctx = await getCampusContext(token)
   const userId = ctx.profile?.userId
 
   if (ctx.faculty && ctx.faculty.verificationStatus === 'VERIFIED') {
+    const [deptReq, semReq] = resolveCatalogs(token, cachedCatalogs)
     const [departments, semesters, classes, sessions, timetable, departmentStudents] = await Promise.all([
-      listDepartments(token, true),
-      listSemesters(token, true),
+      deptReq,
+      semReq,
       listFacultyClasses(token, ctx.faculty.id, true),
       listFacultySessions(token, ctx.faculty.id),
       listFacultyTimetable(token, ctx.faculty.id, false),
@@ -179,14 +193,17 @@ async function fetchCampusWorkspace(token) {
 
   if (ctx.student && userId) {
     const needsCatalog = ctx.student.verificationStatus !== 'VERIFIED'
+    const [deptReq, semReq] = needsCatalog
+      ? resolveCatalogs(token, cachedCatalogs)
+      : [Promise.resolve([]), Promise.resolve([])]
     const [openSessions, classes, timetable, history, summary, departments, semesters] = await Promise.all([
       getStudentOpenSessions(token, userId),
       getStudentVisibleClasses(token, userId),
       getStudentTimetable(token, userId),
       getStudentHistory(token, userId),
       getStudentSummary(token, userId),
-      needsCatalog ? listDepartments(token, true) : Promise.resolve([]),
-      needsCatalog ? listSemesters(token, true) : Promise.resolve([]),
+      deptReq,
+      semReq,
     ])
     return {
       context: ctx,
@@ -197,10 +214,7 @@ async function fetchCampusWorkspace(token) {
     }
   }
 
-  const [departments, semesters] = await Promise.all([
-    listDepartments(token, true),
-    listSemesters(token, true),
-  ])
+  const [departments, semesters] = await Promise.all(resolveCatalogs(token, cachedCatalogs))
   return {
     context: ctx,
     departments,
@@ -227,6 +241,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   })
   const onProfileUpdatedRef = useRef(onProfileUpdated)
   const syncInFlightRef = useRef(false)
+  const catalogsRef = useRef({ departments: [], semesters: [] })
+  const lastSyncAtRef = useRef(0)
+  const syncErrorsRef = useRef(0)
   const avatarTone = initialProfile?.avatarTone ?? 0
 
   useEffect(() => {
@@ -246,48 +263,73 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
     [],
   )
 
-  const reloadWorkspace = useCallback(async () => {
-    if (syncInFlightRef.current) return
-    syncInFlightRef.current = true
-    try {
-      const data = await fetchCampusWorkspace(token)
-      setWorkspace({ loading: false, error: '', ...data })
-      if (data.context?.profile && onProfileUpdatedRef.current) {
-        onProfileUpdatedRef.current({ ...data.context.profile, avatarTone })
+  const syncWorkspace = useCallback(
+    async ({ silent = false } = {}) => {
+      if (syncInFlightRef.current) return
+      syncInFlightRef.current = true
+      try {
+        const data = await fetchCampusWorkspace(token, silent ? catalogsRef.current : null)
+        syncErrorsRef.current = 0
+        lastSyncAtRef.current = Date.now()
+        catalogsRef.current = {
+          departments: data.departments || [],
+          semesters: data.semesters || [],
+        }
+        setWorkspace({ loading: false, error: '', ...data })
+        if (data.context?.profile && onProfileUpdatedRef.current) {
+          onProfileUpdatedRef.current({ ...data.context.profile, avatarTone })
+        }
+      } catch (err) {
+        syncErrorsRef.current += 1
+        if (!silent || syncErrorsRef.current >= 2) {
+          setWorkspace((prev) => ({
+            ...prev,
+            loading: false,
+            error: err.message || CONNECTION_WAIT_MESSAGE,
+          }))
+        }
+      } finally {
+        syncInFlightRef.current = false
       }
-    } catch (err) {
-      setWorkspace((prev) => ({
-        ...prev,
-        loading: false,
-        error: err.message || CONNECTION_WAIT_MESSAGE,
-      }))
-    } finally {
-      syncInFlightRef.current = false
-    }
-  }, [token, avatarTone])
+    },
+    [token, avatarTone],
+  )
+
+  const reloadWorkspace = useCallback(() => syncWorkspace({ silent: false }), [syncWorkspace])
 
   useEffect(() => {
     if (!token) return undefined
-    const syncIfVisible = () => {
+    const syncOnInterval = () => {
       if (document.visibilityState === 'visible') {
-        void reloadWorkspace()
+        void syncWorkspace({ silent: true })
       }
     }
-    const intervalId = setInterval(syncIfVisible, 15000)
-    window.addEventListener('focus', syncIfVisible)
-    document.addEventListener('visibilitychange', syncIfVisible)
+    const syncOnVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastSyncAtRef.current >= FOCUS_SYNC_MIN_GAP_MS) {
+        void syncWorkspace({ silent: true })
+      }
+    }
+    const intervalId = setInterval(syncOnInterval, BACKGROUND_SYNC_MS)
+    window.addEventListener('focus', syncOnVisible)
+    document.addEventListener('visibilitychange', syncOnVisible)
     return () => {
       clearInterval(intervalId)
-      window.removeEventListener('focus', syncIfVisible)
-      document.removeEventListener('visibilitychange', syncIfVisible)
+      window.removeEventListener('focus', syncOnVisible)
+      document.removeEventListener('visibilitychange', syncOnVisible)
     }
-  }, [token, reloadWorkspace])
+  }, [token, syncWorkspace])
 
   useEffect(() => {
     let active = true
     fetchCampusWorkspace(token)
       .then((data) => {
         if (!active) return
+        syncErrorsRef.current = 0
+        lastSyncAtRef.current = Date.now()
+        catalogsRef.current = {
+          departments: data.departments || [],
+          semesters: data.semesters || [],
+        }
         setSyncing(false)
         setWorkspace({ loading: false, error: '', ...data })
         if (data.context?.profile && onProfileUpdatedRef.current) {

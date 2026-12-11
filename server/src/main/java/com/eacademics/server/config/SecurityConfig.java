@@ -1,13 +1,8 @@
 package com.eacademics.server.config;
 
 import com.eacademics.server.entity.Account;
-import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.admin.Admin;
-import com.eacademics.server.enums.FacultyVerificationStatus;
-import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.repository.AccountRepository;
-import com.eacademics.server.repository.FacultyRepository;
-import com.eacademics.server.repository.StudentRepository;
 import com.eacademics.server.repository.admin.AdminRepository;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.DispatcherType;
@@ -188,9 +183,7 @@ public class SecurityConfig {
     @Bean
     Converter<Jwt, AbstractAuthenticationToken> jwtAuthenticationConverter(
             AccountRepository accountRepository,
-            AdminRepository adminRepository,
-            FacultyRepository facultyRepository,
-            StudentRepository studentRepository) {
+            AdminRepository adminRepository) {
         return jwt -> {
             String tokenType = jwt.getClaimAsString("token_type");
             List<String> audience = jwt.getAudience();
@@ -230,28 +223,25 @@ public class SecurityConfig {
                 throw new InvalidBearerTokenException("Invalid account subject claim", ex);
             }
 
-            Account account = accountRepository.findById(userId)
+            AccountRepository.AccountAuthView authView = accountRepository.findAuthViewById(userId)
                     .orElseThrow(() -> new InvalidBearerTokenException("Account no longer exists"));
-            if (account.getAccountStatus() != Account.Status.ACTIVE) {
+            if (authView.getAccountStatus() != Account.Status.ACTIVE) {
                 throw new InvalidBearerTokenException("Account is suspended or deactivated");
             }
 
             List<GrantedAuthority> authorities = new ArrayList<>();
             authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
 
-            if (facultyRepository.existsByUserIdAndActiveTrueAndVerificationStatus(
-                    userId, FacultyVerificationStatus.VERIFIED)) {
+            if (authView.isVerifiedFaculty()) {
                 authorities.add(new SimpleGrantedAuthority("ROLE_FACULTY"));
             }
 
-            studentRepository.findByUserIdWithDetails(userId)
-                    .filter(Student::isActive)
-                    .ifPresent(student -> {
-                        authorities.add(new SimpleGrantedAuthority("ROLE_STUDENT"));
-                        if (student.getVerificationStatus() == StudentVerificationStatus.VERIFIED && student.isCr()) {
-                            authorities.add(new SimpleGrantedAuthority("ROLE_CR"));
-                        }
-                    });
+            if (authView.isActiveStudent()) {
+                authorities.add(new SimpleGrantedAuthority("ROLE_STUDENT"));
+                if (authView.isVerifiedCr()) {
+                    authorities.add(new SimpleGrantedAuthority("ROLE_CR"));
+                }
+            }
 
             return new JwtAuthenticationToken(jwt, authorities, jwt.getSubject());
         };
