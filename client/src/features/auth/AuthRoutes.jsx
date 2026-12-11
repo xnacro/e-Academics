@@ -4,6 +4,7 @@ import { AdminLoginScreen } from '../admin/components/AdminLoginScreen'
 import { AdminPage } from '../admin/pages/AdminPage'
 import { HomePage } from '../home/HomePage'
 import { useGoogleSession } from './hooks/useGoogleSession'
+import { parseGoogleCallback } from './services/googleAuth'
 import { WorkspaceLoader } from './components/WorkspaceLoader'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
@@ -74,7 +75,7 @@ function CampusRoutes() {
   const { session, retryProfile, dismiss } = useGoogleSession()
   const [completed, setCompleted] = useState(null)
   const [restored, setRestored] = useState(() => {
-    const hasCallback = ['#google-complete', '#google-failed'].includes(window.location.hash)
+    const hasCallback = Boolean(parseGoogleCallback(window.location.hash))
     const savedToken = !hasCallback
       ? (readStorage(localStorage, TOKEN_STORAGE_KEY) || readStorage(sessionStorage, TOKEN_STORAGE_KEY))
       : ''

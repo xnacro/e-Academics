@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react'
 import { loadProfile } from '../services/accountApi'
-import { exchangeGoogleSession, takeIntent } from '../services/googleAuth'
+import { exchangeGoogleSession, parseGoogleCallback, takeIntent } from '../services/googleAuth'
 
 // Spring consumes the handoff once. Share the request across StrictMode effect replays.
 let pending
 function resumeSession() {
   if (pending) return pending
-  const callback = window.location.hash
+  const callback = parseGoogleCallback(window.location.hash)
   const remembered = takeIntent()
-  if (callback !== '#google-complete' && callback !== '#google-failed') return null
+  if (!callback) return null
   window.history.replaceState(null, '', window.location.pathname + window.location.search)
   const intent = remembered || 'login'
-  if (callback === '#google-failed') {
+  if (callback.type === 'failed') {
     pending = { intent, request: Promise.resolve({ status: 'oauth-error' }) }
     return pending
   }
   pending = {
     intent,
-    request: exchangeGoogleSession().then(async token => {
+    request: exchangeGoogleSession(callback.code).then(async token => {
       try {
         const profile = await loadProfile(token)
         return { status: 'ready', token, profile }

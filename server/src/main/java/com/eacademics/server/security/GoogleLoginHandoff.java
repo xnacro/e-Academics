@@ -8,7 +8,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -20,12 +24,15 @@ import org.springframework.stereotype.Component;
 @Component
 @Profile("google")
 public class GoogleLoginHandoff implements AuthenticationSuccessHandler {
-    private static final String PENDING = GoogleLoginHandoff.class.getName();
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Duration CODE_TTL = Duration.ofSeconds(60);
+    private static final int MAX_PENDING = 10_000;
     private record Pending(Instant deadline, AtomicReference<String> token) {}
 
     private final AuthService authService;
     private final JwtTokenService jwtTokens;
     private final String frontendOrigin;
+    private final ConcurrentHashMap<String, Pending> pendingCodes = new ConcurrentHashMap<>();
 
     public GoogleLoginHandoff(AuthService authService, JwtTokenService jwtTokens,
             @Value("${AUTH_FRONTEND_ORIGIN:http://localhost:5173}") String frontendOrigin) {
@@ -53,15 +60,24 @@ public class GoogleLoginHandoff implements AuthenticationSuccessHandler {
             return;
         }
         String token = jwtTokens.issueAccessToken(account);
-        HttpSession session = request.getSession(true);
-        session.setMaxInactiveInterval(60);
-        session.setAttribute(PENDING, new Pending(Instant.now().plusSeconds(60), new AtomicReference<>(token)));
-        response.sendRedirect(frontendOrigin + "/#google-complete");
+        Instant now = Instant.now();
+        pendingCodes.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().deadline()));
+        if (pendingCodes.size() >= MAX_PENDING) {
+            pendingCodes.clear();
+        }
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        String code = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        pendingCodes.put(code, new Pending(now.plus(CODE_TTL), new AtomicReference<>(token)));
+        response.sendRedirect(frontendOrigin + "/#google-complete=" + code);
     }
 
-    public String consume(HttpSession session) {
-        if (session == null || !(session.getAttribute(PENDING) instanceof Pending pending)
-                || !Instant.now().isBefore(pending.deadline())) {
+    public String consume(String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        Pending pending = pendingCodes.remove(code.strip());
+        if (pending == null || !Instant.now().isBefore(pending.deadline())) {
             return null;
         }
         return pending.token().getAndSet(null);

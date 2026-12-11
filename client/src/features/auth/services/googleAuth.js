@@ -12,13 +12,26 @@ export function takeIntent() {
   return ['login', 'register'].includes(intent) ? intent : null
 }
 
-export async function exchangeGoogleSession() {
-  const options = { credentials: 'include', cache: 'no-store' }
-  const csrf = await fetch(apiOrigin + '/api/auth/csrf', options)
-  if (!csrf.ok) throw new Error('Unable to start the token exchange')
-  const { headerName, token } = await csrf.json()
+export function parseGoogleCallback(hash) {
+  if (hash === '#google-failed') return { type: 'failed', code: '' }
+  if (hash === '#google-complete') return { type: 'complete', code: '' }
+  if (typeof hash === 'string' && hash.startsWith('#google-complete=')) {
+    try {
+      return { type: 'complete', code: decodeURIComponent(hash.slice('#google-complete='.length)) }
+    } catch {
+      return { type: 'complete', code: '' }
+    }
+  }
+  return null
+}
+
+export async function exchangeGoogleSession(code) {
+  if (!code) throw new Error('Missing Google handoff code')
   const response = await fetch(apiOrigin + '/api/auth/token', {
-    ...options, method: 'POST', headers: { [headerName]: token },
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
   })
   if (!response.ok) throw new Error('Google session exchange failed')
   const { accessToken } = await response.json()

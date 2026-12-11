@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.mock.web.MockHttpSession;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
@@ -27,7 +27,6 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
@@ -81,10 +80,9 @@ class GoogleOAuthFlowTests {
         mockMvc.perform(options("http://localhost:5000/api/auth/token")
                         .header("Origin", "http://localhost:5173")
                         .header("Access-Control-Request-Method", "POST")
-                        .header("Access-Control-Request-Headers", "X-CSRF-TOKEN"))
+                        .header("Access-Control-Request-Headers", "Content-Type"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
-                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
 
         mockMvc.perform(options("http://localhost:5000/api/account/profile")
                         .header("Origin", "http://localhost:5173")
@@ -95,7 +93,7 @@ class GoogleOAuthFlowTests {
     }
 
     @Test
-    void googleHandoffExchangesCsrfAndOneTimeSessionForJwtAndProfile() throws Exception {
+    void googleHandoffExchangesOneTimeCodeWithoutCookiesForJwtAndProfile() throws Exception {
         String sub = "oauth-test-" + UUID.randomUUID();
         OidcIdToken idToken = new OidcIdToken(
                 "raw-token",
@@ -114,36 +112,36 @@ class GoogleOAuthFlowTests {
         var authResponse = new org.springframework.mock.web.MockHttpServletResponse();
         handoff.onAuthenticationSuccess(authRequest, authResponse, new TestingAuthenticationToken(oidcUser, null));
 
-        assertEquals("http://localhost:5173/#google-complete", authResponse.getRedirectedUrl());
-        MockHttpSession session = (MockHttpSession) authRequest.getSession(false);
-        assertNotNull(session);
-
-        MvcResult csrfResult = mockMvc.perform(get("http://localhost:5000/api/auth/csrf")
-                        .header("Origin", "http://localhost:5173")
-                        .session(session))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
-                .andReturn();
-
-        JsonNode csrfJson = json.readTree(csrfResult.getResponse().getContentAsString());
-        String headerName = csrfJson.get("headerName").asText();
-        String csrfToken = csrfJson.get("token").asText();
+        String redirectUrl = authResponse.getRedirectedUrl();
+        assertNotNull(redirectUrl);
+        String prefix = "http://localhost:5173/#google-complete=";
+        assertTrue(redirectUrl.startsWith(prefix), "Unexpected redirect URL: " + redirectUrl);
+        String code = redirectUrl.substring(prefix.length());
+        assertFalse(code.isBlank());
+        assertNull(authRequest.getSession(false));
 
         MvcResult tokenResult = mockMvc.perform(post("http://localhost:5000/api/auth/token")
                         .header("Origin", "http://localhost:5173")
-                        .header(headerName, csrfToken)
-                        .session(session))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("code", code))))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
                 .andReturn();
 
         String accessToken = json.readTree(tokenResult.getResponse().getContentAsString()).get("accessToken").asText();
         assertFalse(accessToken.isBlank());
 
-        // Second exchange on the same session must fail (one-time handoff).
+        // Second exchange with the same code must fail (one-time handoff).
         mockMvc.perform(post("http://localhost:5000/api/auth/token")
                         .header("Origin", "http://localhost:5173")
-                        .header(headerName, csrfToken)
-                        .session(session))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("code", code))))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("http://localhost:5000/api/auth/token")
+                        .header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("code", "invalid-code"))))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(get("http://localhost:5000/api/account/profile")
