@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/Icon'
 import {
   formatDepartmentLabel,
@@ -8,10 +7,14 @@ import {
   shortBatch,
 } from '../utils/campusFormat'
 
-function formatSessionPeriod(cls) {
-  const sem = cls.semesterName || (cls.semesterNumber ? `Semester ${cls.semesterNumber}` : '')
-  const session = cls.batchLabel ? `Session ${shortBatch(cls.batchLabel)}` : 'All Sessions'
-  return [sem, session].filter(Boolean).join(' · ')
+function formatShortSemester(cls) {
+  if (cls.semesterNumber) return `Sem ${cls.semesterNumber}`
+  if (!cls.semesterName) return ''
+  return String(cls.semesterName).replace(/\bSemester\b/i, 'Sem').trim()
+}
+
+function formatShortSession(cls) {
+  return cls.batchLabel ? shortBatch(cls.batchLabel) : 'All'
 }
 
 export function SubjectPicker({
@@ -23,11 +26,10 @@ export function SubjectPicker({
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [menuStyle, setMenuStyle] = useState(null)
   const [activeIndex, setActiveIndex] = useState(0)
 
+  const containerRef = useRef(null)
   const triggerRef = useRef(null)
-  const menuRef = useRef(null)
   const searchInputRef = useRef(null)
   const listboxId = useId()
 
@@ -49,42 +51,13 @@ export function SubjectPicker({
         branches.includes(needle) ||
         rawCodes.includes(needle) ||
         (c.semesterName || '').toLowerCase().includes(needle) ||
+        formatShortSemester(c).toLowerCase().includes(needle) ||
         (c.batchLabel || '').toLowerCase().includes(needle) ||
+        shortBatch(c.batchLabel).toLowerCase().includes(needle) ||
         (c.joinCode || '').toLowerCase().includes(needle)
       )
     })
   }, [classes, query])
-
-  const computeMenuPosition = useCallback(() => {
-    const el = triggerRef.current
-    if (!el) return null
-    const rect = el.getBoundingClientRect()
-    const viewportW = window.innerWidth
-    const viewportH = window.innerHeight
-    const width = Math.min(Math.max(rect.width, 350), viewportW - 24)
-    const left = Math.max(12, Math.min(rect.left, viewportW - width - 12))
-    const spaceBelow = viewportH - rect.bottom - 12
-    const spaceAbove = rect.top - 12
-    const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow
-    const maxHeight = Math.max(170, Math.min(320, (openUpward ? spaceAbove : spaceBelow) - 48))
-
-    if (openUpward) {
-      return {
-        left,
-        width,
-        bottom: viewportH - rect.top + 8,
-        maxHeight,
-        openUpward: true,
-      }
-    }
-    return {
-      left,
-      width,
-      top: rect.bottom + 8,
-      maxHeight,
-      openUpward: false,
-    }
-  }, [])
 
   function closeMenu({ restoreFocus = false } = {}) {
     setOpen(false)
@@ -95,8 +68,6 @@ export function SubjectPicker({
   }
 
   function openMenu() {
-    const pos = computeMenuPosition()
-    setMenuStyle(pos)
     const selectedIdx = (classes || []).findIndex((c) => String(c.id) === String(value))
     setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0)
     setQuery('')
@@ -124,30 +95,19 @@ export function SubjectPicker({
     }
 
     const handlePointerDown = (event) => {
-      if (triggerRef.current?.contains(event.target) || menuRef.current?.contains(event.target)) {
-        return
-      }
+      if (containerRef.current?.contains(event.target)) return
       setOpen(false)
       setQuery('')
     }
 
-    const handleReposition = () => {
-      const next = computeMenuPosition()
-      if (next) setMenuStyle(next)
-    }
-
     document.addEventListener('mousedown', handlePointerDown)
     document.addEventListener('touchstart', handlePointerDown)
-    window.addEventListener('resize', handleReposition)
-    window.addEventListener('scroll', handleReposition, true)
 
     return () => {
       document.removeEventListener('mousedown', handlePointerDown)
       document.removeEventListener('touchstart', handlePointerDown)
-      window.removeEventListener('resize', handleReposition)
-      window.removeEventListener('scroll', handleReposition, true)
     }
-  }, [open, classes, computeMenuPosition])
+  }, [open, classes])
 
   function handleKeyDown(event) {
     if (!open) {
@@ -187,7 +147,11 @@ export function SubjectPicker({
     : ''
 
   return (
-    <div className="subject-picker" onKeyDown={handleKeyDown}>
+    <div
+      ref={containerRef}
+      className={`subject-picker ${open ? 'is-open' : ''}`}
+      onKeyDown={handleKeyDown}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -217,17 +181,8 @@ export function SubjectPicker({
         </span>
       </button>
 
-      {open && menuStyle && createPortal(
-        <div
-          ref={menuRef}
-          className={`subject-picker-popover ${menuStyle.openUpward ? 'is-up' : ''}`}
-          style={{
-            left: `${menuStyle.left}px`,
-            width: `${menuStyle.width}px`,
-            ...(menuStyle.top !== undefined ? { top: `${menuStyle.top}px` } : {}),
-            ...(menuStyle.bottom !== undefined ? { bottom: `${menuStyle.bottom}px` } : {}),
-          }}
-        >
+      {open && (
+        <div className="subject-picker-popover">
           <div className="subject-picker-popover-head">
             <span className="subject-picker-eyebrow">SELECT CLASS &amp; TARGET BRANCH</span>
             <span className="subject-picker-count">{totalCount}</span>
@@ -254,7 +209,6 @@ export function SubjectPicker({
             role="listbox"
             aria-label={ariaLabel}
             className="subject-picker-list"
-            style={{ maxHeight: `${menuStyle.maxHeight}px` }}
           >
             {filteredClasses.length === 0 ? (
               <div className="subject-picker-empty">No matching subjects found.</div>
@@ -263,6 +217,8 @@ export function SubjectPicker({
                 const isSelected = String(c.id) === String(value)
                 const isHighlighted = idx === activeIndex
                 const isLab = c.subjectType === 'LAB'
+                const shortSemester = formatShortSemester(c)
+                const shortSession = formatShortSession(c)
                 return (
                   <button
                     key={c.id}
@@ -282,29 +238,52 @@ export function SubjectPicker({
                     </span>
 
                     <div className="subject-picker-option-body">
-                      <div className="subject-picker-option-head">
-                        <span className="subject-picker-option-name">{c.subjectName}</span>
-                        <span className="subject-picker-type">
+                      <div className="subject-picker-option-kicker">
+                        {c.subjectCode && (
+                          <span
+                            className="subject-picker-kicker-code campus-mono"
+                            title={`Subject Code: ${c.subjectCode}`}
+                          >
+                            {c.subjectCode}
+                          </span>
+                        )}
+                        {c.subjectCode && (
+                          <span className="subject-picker-kicker-sep" aria-hidden="true">·</span>
+                        )}
+                        <span className={`subject-picker-kicker-type ${isLab ? 'is-lab' : ''}`}>
                           {formatSubjectType(c.subjectType)}
                         </span>
                       </div>
 
-                      <div className="subject-picker-sub">
-                        {(c.allowedDepartments || []).map((d) => (
-                          <span key={d.id} className="subject-picker-branch">
-                            {formatDepartmentLabel(d)}
-                          </span>
-                        ))}
-                      </div>
+                      <div className="subject-picker-option-name">{c.subjectName}</div>
 
-                      <div className="subject-picker-meta-row">
-                        <span className="subject-picker-meta">{formatSessionPeriod(c)}</span>
-                        {c.subjectCode && (
-                          <span className="subject-picker-code campus-mono">Code: {c.subjectCode}</span>
+                      {(c.allowedDepartments || []).length > 0 && (
+                        <div className="subject-picker-branches">
+                          {c.allowedDepartments.map((d) => (
+                            <span key={d.id} className="subject-picker-branch">
+                              {formatDepartmentLabel(d)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="subject-picker-meta-group">
+                        {shortSemester && (
+                          <span
+                            className="subject-picker-meta-item"
+                            title={c.semesterName || shortSemester}
+                          >
+                            <Icon name="cap" />
+                            <span>{shortSemester}</span>
+                          </span>
                         )}
-                        {c.joinCode && (
-                          <span className="subject-picker-code campus-mono">Join: {c.joinCode}</span>
-                        )}
+                        <span
+                          className="subject-picker-meta-item"
+                          title={c.batchLabel ? `Session ${c.batchLabel}` : 'All Sessions'}
+                        >
+                          <Icon name="calendar" />
+                          <span>{shortSession}</span>
+                        </span>
                       </div>
                     </div>
 
@@ -318,8 +297,7 @@ export function SubjectPicker({
               })
             )}
           </div>
-        </div>,
-        document.body,
+        </div>
       )}
     </div>
   )
