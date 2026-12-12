@@ -618,10 +618,20 @@
   flex-shrink: 0;
 }
 
-.id-chip.dark {
-  background: #131823;
-  border-color: #131823;
-  color: #ffd43b;
+.id-chip.accent {
+  background: #eef4ff;
+  border-color: #bfd7ff;
+  color: #0749a8;
+}
+
+.id-chip.warn {
+  background: #fff9eb;
+  border-color: #f1db9a;
+  color: #8a5700;
+}
+
+.id-chip.warn svg {
+  color: #b47300;
 }
 
 .id-chip-action {

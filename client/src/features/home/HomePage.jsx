@@ -813,24 +813,32 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                             <span>{branchShort}</span>
                           </span>
                           {faculty && (
-                            <span className="id-chip dark">
-                              {faculty.designation?.trim() || 'Faculty'}
+                            <span className="id-chip accent">
+                              <Icon name="shieldCheck" />
+                              <span>{faculty.designation?.trim() || 'Faculty'}</span>
                             </span>
                           )}
                           {pendingFaculty && (
-                            <span className="id-chip dark">
-                              {pendingFaculty.designation?.trim()
-                                ? `${pendingFaculty.designation.trim()} · Pending`
-                                : 'Faculty · Pending'}
+                            <span className="id-chip warn">
+                              <Icon name="user" />
+                              <span>
+                                {pendingFaculty.designation?.trim()
+                                  ? `${pendingFaculty.designation.trim()} · Pending`
+                                  : 'Faculty · Pending'}
+                              </span>
                             </span>
                           )}
                           {student && (
-                            <span className="id-chip dark">
-                              Session {shortBatch(student.batchLabel)}
+                            <span className="id-chip accent">
+                              <Icon name="calendar" />
+                              <span>Session {shortBatch(student.batchLabel)}</span>
                             </span>
                           )}
                           {!faculty && !pendingFaculty && !student && profile?.username && (
-                            <span className="id-chip dark">@{profile.username}</span>
+                            <span className="id-chip accent">
+                              <Icon name="user" />
+                              <span>@{profile.username}</span>
+                            </span>
                           )}
                         </div>
                       </div>
