@@ -1317,7 +1317,8 @@ public class AttendanceSessionService {
         long total = records.size();
 
         Integer headcount = session.getPhysicalHeadcount();
-        Long variance = headcount == null ? null : headcount - (present + pending + manual);
+        long markedTotal = present + pending + manual;
+        Long variance = headcount == null ? null : markedTotal - headcount;
 
         return new AttendanceReconciliationResponse(
                 AttendanceSessionResponse.from(session, maxOpenDuration),

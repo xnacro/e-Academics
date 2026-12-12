@@ -687,17 +687,97 @@ export function FacultyLivePanel({
             <span>Mark absentees on close</span>
           </label>
 
-          {reconciliation && (
-            <div className="campus-stats-strip">
-              <span className="campus-stat-item"><Icon name="check" /> Present: <strong>{reconciliation.presentCount}</strong></span>
-              <span className="campus-stat-item"><Icon name="shieldCheck" /> Pending: <strong>{reconciliation.pendingVerificationCount}</strong></span>
-              <span className="campus-stat-item"><Icon name="edit" /> Override: <strong>{reconciliation.manualOverrideCount}</strong></span>
-              <span className="campus-stat-item">
-                <Icon name="users" /> Count: <strong>{reconciliation.physicalHeadcount ?? '—'}</strong>
-                {reconciliation.headcountVariance !== null ? ` (${reconciliation.headcountVariance > 0 ? '+' : ''}${reconciliation.headcountVariance})` : ''}
-              </span>
-            </div>
-          )}
+          {reconciliation && (() => {
+            const markedTotal =
+              (reconciliation.presentCount || 0) +
+              (reconciliation.pendingVerificationCount || 0) +
+              (reconciliation.manualOverrideCount || 0)
+            const hasCount =
+              reconciliation.physicalHeadcount !== null &&
+              reconciliation.physicalHeadcount !== undefined
+            const diff = hasCount ? markedTotal - reconciliation.physicalHeadcount : null
+            const toneClass = diff === null
+              ? ''
+              : diff > 0
+                ? 'is-over'
+                : diff < 0
+                  ? 'is-under'
+                  : 'is-match'
+            return (
+              <div className={`reconcile-box ${toneClass}`}>
+                <div className="reconcile-top">
+                  <div className="reconcile-kpis">
+                    <span className="reconcile-kpi">
+                      <Icon name="check" />
+                      Marked <strong>{markedTotal}</strong>
+                    </span>
+                    <span className="reconcile-kpi-sep" aria-hidden="true">vs</span>
+                    <span className="reconcile-kpi">
+                      <Icon name="users" />
+                      Count <strong>{hasCount ? reconciliation.physicalHeadcount : '—'}</strong>
+                    </span>
+                  </div>
+
+                  {diff === null ? (
+                    <span className="campus-pill">No count</span>
+                  ) : diff > 0 ? (
+                    <span
+                      className="campus-pill danger"
+                      title={`${markedTotal} marked vs ${reconciliation.physicalHeadcount} counted`}
+                    >
+                      +{diff} over count
+                    </span>
+                  ) : diff < 0 ? (
+                    <span
+                      className="campus-pill warn"
+                      title={`${Math.abs(diff)} counted student(s) not marked yet`}
+                    >
+                      {diff} unmarked
+                    </span>
+                  ) : (
+                    <span className="campus-pill ok">
+                      <Icon name="check" />
+                      Matched
+                    </span>
+                  )}
+                </div>
+
+                <div className="reconcile-breakdown">
+                  <span className="reconcile-chip" title="Verified OTP check-ins">
+                    <Icon name="check" />
+                    OTP <strong>{reconciliation.presentCount}</strong>
+                  </span>
+                  <span
+                    className={`reconcile-chip ${reconciliation.pendingVerificationCount > 0 ? 'is-warn' : ''}`}
+                    title="Unverified check-ins awaiting approval"
+                  >
+                    <Icon name="shieldCheck" />
+                    Pending <strong>{reconciliation.pendingVerificationCount}</strong>
+                  </span>
+                  <span
+                    className={`reconcile-chip ${reconciliation.manualOverrideCount > 0 ? 'is-accent' : ''}`}
+                    title="Manual overrides marked by faculty"
+                  >
+                    <Icon name="edit" />
+                    Override <strong>{reconciliation.manualOverrideCount}</strong>
+                  </span>
+                </div>
+
+                {diff !== null && diff > 0 && (
+                  <p className="reconcile-alert">
+                    <Icon name="shieldCheck" />
+                    <span>
+                      <strong>+{diff} extra</strong> above physical count
+                      {reconciliation.manualOverrideCount > 0
+                        ? ` (${reconciliation.manualOverrideCount} override${reconciliation.manualOverrideCount === 1 ? '' : 's'})`
+                        : ''}
+                      {' '}— verify roster
+                    </span>
+                  </p>
+                )}
+              </div>
+            )
+          })()}
 
           <div className="campus-history-list">
             {records.length === 0 ? (

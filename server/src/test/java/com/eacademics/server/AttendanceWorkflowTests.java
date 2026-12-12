@@ -53,6 +53,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -874,5 +875,58 @@ class AttendanceWorkflowTests {
         lenient().when(student.getUser().getDisplayName()).thenReturn(displayName);
         lenient().when(student.getDepartment().getName()).thenReturn("CSE (AI & ML)");
         return student;
+    }
+
+    @Test
+    void reconciliationVarianceReportsExtraMarkedPositiveAndUnmarkedNegative() {
+        FacultyClass fc = buildSampleFacultyClass(14L, 1L, true);
+        AttendanceSession session = new AttendanceSession(
+                fc,
+                null,
+                LocalDate.of(2026, 12, 12),
+                LocalTime.of(10, 0),
+                LocalTime.of(11, 0),
+                SessionType.REGULAR,
+                "Room 205",
+                null,
+                10,
+                "salt:hash",
+                Instant.now().plusSeconds(300),
+                24.9225,
+                86.2225,
+                250);
+        ReflectionTestUtils.setField(session, "id", 90L);
+        ReflectionTestUtils.setField(session, "createdAt", Instant.now().minusSeconds(60));
+
+        when(sessionRepository.findByIdWithDetails(90L)).thenReturn(Optional.of(session));
+
+        when(recordRepository.findBySessionIdWithDetails(90L)).thenReturn(List.of());
+        var zeroMarked = attendanceSessionService.getReconciliation(90L);
+        assertEquals(10, zeroMarked.physicalHeadcount());
+        assertEquals(-10L, zeroMarked.headcountVariance());
+
+        List<AttendanceRecord> thirteenMarked = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            Student st = buildSampleStudent(200L + i, UUID.randomUUID(), 1L, 1L, "2025-2029",
+                    StudentVerificationStatus.VERIFIED);
+            thirteenMarked.add(AttendanceRecord.createVerifiedSubmission(
+                    session, st, AttendanceStatus.PRESENT,
+                    24.9225, 86.2225, 5.0, 10.0, true, true, (short) 1, Instant.now()));
+        }
+        Account facultyAccount = fc.getFaculty().getUser();
+        for (int i = 0; i < 3; i++) {
+            Student st = buildSampleStudent(220L + i, UUID.randomUUID(), 1L, 1L, "2025-2029",
+                    StudentVerificationStatus.VERIFIED);
+            AttendanceRecord override = AttendanceRecord.createByFacultyAction(
+                    session, st, AttendanceStatus.MANUAL_OVERRIDE, facultyAccount, "Late arrival", Instant.now());
+            thirteenMarked.add(override);
+        }
+
+        when(recordRepository.findBySessionIdWithDetails(90L)).thenReturn(thirteenMarked);
+        var overCount = attendanceSessionService.getReconciliation(90L);
+        assertEquals(10L, overCount.presentCount());
+        assertEquals(3L, overCount.manualOverrideCount());
+        assertEquals(10, overCount.physicalHeadcount());
+        assertEquals(3L, overCount.headcountVariance());
     }
 }
