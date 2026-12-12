@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/Icon'
-import { normalizeBatchSession } from '../../auth/data/campusOptions'
+import { formatBranchShort, normalizeBatchSession } from '../../auth/data/campusOptions'
 import {
   attendanceStatusTone,
   formatAttendanceStatus,
@@ -1099,7 +1099,7 @@ export function FacultyAcademicPanel({
       <div className="bento-card">
         <div className="home-section-head">
           <div>
-            <h3>Department Student Verification ({faculty.departmentCode})</h3>
+            <h3>Department Student Verification ({formatBranchShort(faculty.departmentName || faculty.departmentCode)})</h3>
             <p className="campus-subtext">
               Verify pending students once confirmed — their identity locks permanently with an audit log.
             </p>

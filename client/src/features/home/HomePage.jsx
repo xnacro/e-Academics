@@ -487,7 +487,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   const subtitle =
     profile?.headline ||
     (faculty
-      ? `${faculty.designation || 'Faculty'} · ${faculty.departmentCode} · @${profile?.username || 'faculty'}`
+      ? `${faculty.designation || 'Faculty'} · ${branchShort} · @${profile?.username || 'faculty'}`
       : student
         ? `${student.semesterName} · Batch ${shortBatch(student.batchLabel)} · @${profile?.username || 'student'}`
         : profile?.username
@@ -632,7 +632,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                 <div className="alert-row">
                   <span className={`alert-dot ${facultyStats.pendingStudents > 0 ? 'amber' : 'green'}`} />
                   <div>
-                    <p>{facultyStats.pendingStudents} student(s) awaiting verification in {faculty.departmentCode}.</p>
+                    <p>{facultyStats.pendingStudents} student(s) awaiting verification in {branchShort}.</p>
                     <span>Department queue</span>
                   </div>
                 </div>
@@ -646,7 +646,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                       <p>
                         {pendingFaculty.verificationStatus === 'REJECTED'
                           ? `Faculty request rejected${pendingFaculty.verificationRemarks ? `: ${pendingFaculty.verificationRemarks}` : '.'}`
-                          : `Faculty request (${pendingFaculty.employeeCode} · ${pendingFaculty.departmentCode}) is pending Admin approval.`}
+                          : `Faculty request (${pendingFaculty.employeeCode} · ${branchShort}) is pending Admin approval.`}
                       </p>
                       <span>Faculty verification</span>
                     </div>
@@ -667,7 +667,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                     <span className="alert-dot green" />
                     <div>
                       <p>No active attendance session right now.</p>
-                      <span>{student ? `${student.departmentCode} · ${student.batchLabel}` : 'Enroll in Academic'}</span>
+                      <span>{student ? `${branchShort} · ${student.batchLabel}` : 'Enroll in Academic'}</span>
                     </div>
                   </div>
                 )}
@@ -814,11 +814,15 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                           </span>
                           {faculty && (
                             <span className="id-chip dark">
-                              {faculty.departmentCode} · Faculty
+                              {faculty.designation?.trim() || 'Faculty'}
                             </span>
                           )}
                           {pendingFaculty && (
-                            <span className="id-chip dark">{pendingFaculty.departmentCode} · Pending</span>
+                            <span className="id-chip dark">
+                              {pendingFaculty.designation?.trim()
+                                ? `${pendingFaculty.designation.trim()} · Pending`
+                                : 'Faculty · Pending'}
+                            </span>
                           )}
                           {student && (
                             <span className="id-chip dark">
@@ -851,7 +855,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                             {student
                               ? `@${profile?.username || 'campus'} · ${shortBatch(student.batchLabel)}`
                               : faculty
-                                ? `@${profile?.username || 'faculty'} · ${faculty.departmentCode}`
+                                ? `@${profile?.username || 'faculty'} · ${branchShort}`
                                 : pendingFaculty
                                   ? `@${profile?.username || 'campus'} · Pending`
                                   : `@${profile?.username || 'campus'}`}
@@ -1046,7 +1050,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                           {student
                             ? `${collegeShort} · Session ${shortBatch(student.batchLabel)}`
                             : faculty
-                              ? `${collegeShort} · ${faculty.departmentCode}`
+                              ? `${collegeShort} · ${branchShort}`
                               : pendingFaculty
                                 ? `${collegeShort} · Pending Approval`
                                 : collegeShort}

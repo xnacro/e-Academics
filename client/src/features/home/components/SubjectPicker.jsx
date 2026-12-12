@@ -181,7 +181,10 @@ export function SubjectPicker({
 
   const totalCount = (classes || []).length
   const showSearch = totalCount >= 5
-  const selectedIsLab = selected?.subjectType === 'LAB'
+  const selectedBranches = selected ? formatDepartmentList(selected.allowedDepartments) : ''
+  const selectedTitle = selected
+    ? [selected.subjectName, selectedBranches].filter(Boolean).join(' · ')
+    : ''
 
   return (
     <div className="subject-picker" onKeyDown={handleKeyDown}>
@@ -193,40 +196,21 @@ export function SubjectPicker({
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         aria-label={ariaLabel}
+        title={selectedTitle || undefined}
         onClick={toggleMenu}
       >
-        <span
-          className={`subject-picker-icon ${selectedIsLab ? 'tone-purple' : 'tone-blue'}`}
-          aria-hidden="true"
-        >
-          <Icon name={selectedIsLab ? 'code' : 'book'} />
-        </span>
-
-        <div className="subject-picker-value">
+        <span className="subject-picker-summary">
           {selected ? (
             <>
-              <div className="subject-picker-top">
-                <span className="subject-picker-title">{selected.subjectName}</span>
-                {selected.subjectCode && (
-                  <span className="subject-picker-code campus-mono">Code: {selected.subjectCode}</span>
-                )}
-                {selectedIsLab && <span className="subject-picker-type">Lab</span>}
-              </div>
-              <div className="subject-picker-sub">
-                {(selected.allowedDepartments || []).map((d) => (
-                  <span key={d.id} className="subject-picker-branch">
-                    {formatDepartmentLabel(d)}
-                  </span>
-                ))}
-              </div>
-              <div className="subject-picker-meta-row">
-                <span className="subject-picker-meta">{formatSessionPeriod(selected)}</span>
-              </div>
+              <span className="subject-picker-summary-name">{selected.subjectName}</span>
+              {selectedBranches && (
+                <span className="subject-picker-summary-branch"> · {selectedBranches}</span>
+              )}
             </>
           ) : (
             <span className="subject-picker-placeholder">{placeholder}</span>
           )}
-        </div>
+        </span>
 
         <span className={`subject-picker-chevron ${open ? 'is-open' : ''}`} aria-hidden="true">
           <Icon name="chevron" />

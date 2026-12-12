@@ -145,7 +145,7 @@ export function ProfileTab({
   const cohortValue = student
     ? shortBatch(student.batchLabel)
     : faculty
-      ? faculty.departmentCode
+      ? shortBranch || faculty.departmentCode
       : shortBranch || 'Member'
   const cohortLabel = student ? 'Session' : faculty ? 'Dept' : 'Track'
 
