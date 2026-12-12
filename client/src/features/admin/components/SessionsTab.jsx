@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { formatClassOptionLabel } from '../../home/utils/campusFormat'
 import { downloadAttendanceCsv, listAttendanceSessions } from '../services/adminApi'
 
 export function SessionsTab({
@@ -78,7 +79,7 @@ export function SessionsTab({
               <option value="">All Classes</option>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.subjectName} ({c.facultyDisplayName})
+                  {formatClassOptionLabel(c)} — {c.facultyDisplayName}
                 </option>
               ))}
             </select>

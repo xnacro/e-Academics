@@ -5,10 +5,15 @@ import {
   attendanceStatusTone,
   formatAttendanceStatus,
   formatClassMode,
+  formatDepartmentLabel,
+  formatDepartmentList,
   formatSessionDateHeading,
+  formatSubjectType,
   formatTimeRange,
+  shortBatch,
 } from '../utils/campusFormat'
 import { BatchSessionField } from './BatchSessionField'
+import { SubjectPicker } from './SubjectPicker'
 import {
   cancelAttendanceSession,
   captureBrowserLocation,
@@ -24,7 +29,9 @@ import {
   recordSessionHeadcount,
   regenerateSessionOtp,
   startAttendanceSession,
+  toggleFacultyClassStatus,
   toggleTimetableSlotStatus,
+  updateFacultyClass,
   verifyOrRejectStudent,
 } from '../services/campusApi'
 
@@ -39,26 +46,53 @@ function defaultWindowTimes() {
   return { start, end }
 }
 
-function FacultyCreateSubjectForm({
+function FacultySubjectForm({
   token,
   faculty,
   departments,
   semesters,
-  onCreated,
+  existingClasses = [],
+  mode = 'create',
+  initialClass = null,
+  onSaved,
   onCancel,
 }) {
+  const isEdit = mode === 'edit' && Boolean(initialClass)
+  const isClone = mode === 'clone' && Boolean(initialClass)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [form, setForm] = useState(() => ({
-    subjectName: '',
-    subjectCode: '',
-    subjectType: 'THEORY',
-    semesterId: semesters[0]?.id ? String(semesters[0].id) : '',
-    batchLabel: '2025-2029',
-    departmentIds: faculty?.departmentId ? [faculty.departmentId] : [],
+    subjectName: initialClass?.subjectName || '',
+    subjectCode: initialClass?.subjectCode || '',
+    subjectType: initialClass?.subjectType || 'THEORY',
+    semesterId: initialClass?.semesterId
+      ? String(initialClass.semesterId)
+      : semesters[0]?.id ? String(semesters[0].id) : '',
+    batchLabel: initialClass ? (initialClass.batchLabel || '') : '2025-2029',
+    departmentIds: isEdit
+      ? (initialClass.allowedDepartments || []).map((d) => d.id)
+      : isClone
+        ? []
+        : (faculty?.departmentId ? [faculty.departmentId] : []),
     joinCode: '',
-    openToDepartments: true,
+    openToDepartments: initialClass ? Boolean(initialClass.openToDepartments) : true,
   }))
+
+  const duplicateOverlap = useMemo(() => {
+    if (isEdit) return null
+    const nameKey = form.subjectName.trim().toLowerCase()
+    if (!nameKey || form.departmentIds.length === 0) return null
+    const normalizedBatch = normalizeBatchSession(form.batchLabel) || null
+    const selectedSet = new Set(form.departmentIds)
+    return (existingClasses || []).find((c) => {
+      if (c.active === false) return false
+      if ((c.subjectName || '').trim().toLowerCase() !== nameKey) return false
+      if (String(c.semesterId) !== String(form.semesterId)) return false
+      if ((c.batchLabel || null) !== normalizedBatch) return false
+      if ((c.subjectType || 'THEORY') !== form.subjectType) return false
+      return (c.allowedDepartments || []).some((d) => selectedSet.has(d.id))
+    }) || null
+  }, [existingClasses, form.batchLabel, form.departmentIds, form.semesterId, form.subjectName, form.subjectType, isEdit])
 
   function toggleDept(deptId) {
     setForm((prev) => {
@@ -82,18 +116,23 @@ function FacultyCreateSubjectForm({
     setBusy(true)
     setError('')
     try {
-      const created = await createFacultyClass(token, {
-        facultyId: faculty.id,
+      const basePayload = {
         semesterId: Number(form.semesterId),
         departmentIds: form.departmentIds,
         batchLabel: normalizeBatchSession(form.batchLabel) || null,
         subjectName: form.subjectName.trim(),
         subjectCode: form.subjectCode.trim() || null,
         subjectType: form.subjectType,
-        joinCode: form.joinCode.trim() || null,
         openToDepartments: form.openToDepartments,
-      })
-      await onCreated(created)
+      }
+      const saved = isEdit
+        ? await updateFacultyClass(token, initialClass.id, basePayload)
+        : await createFacultyClass(token, {
+            ...basePayload,
+            facultyId: faculty.id,
+            joinCode: form.joinCode.trim() || null,
+          })
+      await onSaved(saved)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -101,10 +140,16 @@ function FacultyCreateSubjectForm({
     }
   }
 
+  const formTitle = isEdit
+    ? `Edit Subject · ${initialClass.subjectName}`
+    : isClone
+      ? 'Copy Subject to Another Branch'
+      : 'Create Subject / Class'
+
   return (
     <form className="bento-card campus-form" onSubmit={submitSubject}>
       <div className="home-section-head">
-        <h3>Create Subject / Class</h3>
+        <h3>{formTitle}</h3>
         {onCancel && (
           <button type="button" className="pill-btn secondary" onClick={onCancel}>
             Cancel
@@ -171,21 +216,33 @@ function FacultyCreateSubjectForm({
           </select>
         </label>
 
-        <label className="form-label">
-          <span>Join Code <em className="opt">Auto if blank</em></span>
-          <input
-            className="solo-input campus-mono"
-            type="text"
-            maxLength={20}
-            placeholder="e.g. ML-2026"
-            value={form.joinCode}
-            onChange={(e) => setForm((f) => ({ ...f, joinCode: e.target.value.toUpperCase() }))}
-          />
-        </label>
+        {isEdit ? (
+          <label className="form-label">
+            <span>Join Code <em className="opt">Fixed</em></span>
+            <input
+              className="solo-input campus-mono"
+              type="text"
+              disabled
+              value={initialClass.joinCode || ''}
+            />
+          </label>
+        ) : (
+          <label className="form-label">
+            <span>Join Code <em className="opt">Auto if blank</em></span>
+            <input
+              className="solo-input campus-mono"
+              type="text"
+              maxLength={20}
+              placeholder="e.g. ML-2026"
+              value={form.joinCode}
+              onChange={(e) => setForm((f) => ({ ...f, joinCode: e.target.value.toUpperCase() }))}
+            />
+          </label>
+        )}
       </div>
 
       <div className="form-label" style={{ marginTop: 10 }}>
-        <span>Target Departments</span>
+        <span>Target Departments <em className="req">Required</em></span>
         <div className="campus-chip-row">
           {departments.map((d) => {
             const checked = form.departmentIds.includes(d.id)
@@ -193,14 +250,18 @@ function FacultyCreateSubjectForm({
               <button
                 key={d.id}
                 type="button"
+                title={`${d.code} · ${d.name}`}
                 className={`campus-filter-chip ${checked ? 'active' : ''}`}
                 onClick={() => toggleDept(d.id)}
               >
-                {d.code}
+                {formatDepartmentLabel(d)}
               </button>
             )
           })}
         </div>
+        <span className="campus-subtext">
+          Select multiple branches only for combined classes; create separate subjects if you take attendance separately per branch.
+        </span>
       </div>
 
       <label className="campus-check-row">
@@ -212,11 +273,21 @@ function FacultyCreateSubjectForm({
         <span>Visible automatically to all students in selected department(s) &amp; batch</span>
       </label>
 
+      {duplicateOverlap && (
+        <p className="campus-inline-note warn">
+          <Icon name="shieldCheck" />
+          <span>
+            You already have an active &ldquo;{duplicateOverlap.subjectName}&rdquo; class for{' '}
+            {formatDepartmentList(duplicateOverlap.allowedDepartments)} in this semester &amp; batch.
+          </span>
+        </p>
+      )}
+
       {error && <p className="campus-notice error" role="alert">{error}</p>}
 
       <div className="profile-actions-row">
         <button type="submit" className="pill-btn primary" disabled={busy}>
-          {busy ? 'Creating…' : 'Create Subject'}
+          {busy ? (isEdit ? 'Saving…' : 'Creating…') : (isEdit ? 'Save Changes' : 'Create Subject')}
         </button>
       </div>
     </form>
@@ -258,9 +329,15 @@ export function FacultyLivePanel({
     useCurrentGps: false,
   }))
 
+  const activeClasses = useMemo(
+    () => (classes || []).filter((c) => c.active !== false),
+    [classes],
+  )
   const openSessions = (sessions || []).filter((s) => s.status === 'OPEN')
   const activeSession = openSessions.find((s) => s.id === selectedOpenId) || openSessions[0] || null
-  const effectiveClassId = sessionForm.facultyClassId || (classes[0]?.id ? String(classes[0].id) : '')
+  const effectiveClassId = activeClasses.some((c) => String(c.id) === sessionForm.facultyClassId)
+    ? sessionForm.facultyClassId
+    : (activeClasses[0]?.id ? String(activeClasses[0].id) : '')
 
   useEffect(() => {
     if (!activeSession) return
@@ -478,6 +555,16 @@ export function FacultyLivePanel({
               </div>
               <h3>{activeSession.subjectName}</h3>
               <div className="campus-meta-pills">
+                {activeSession.allowedDepartments?.length > 0 && (
+                  <span className="campus-tag">
+                    {formatDepartmentList(activeSession.allowedDepartments)}
+                  </span>
+                )}
+                <span className="campus-meta-chip">
+                  <Icon name="cap" />
+                  {activeSession.semesterName}
+                  {activeSession.batchLabel ? ` · ${shortBatch(activeSession.batchLabel)}` : ''}
+                </span>
                 <span className="campus-meta-chip">
                   <Icon name="calendar" />
                   {formatTimeRange(activeSession.scheduledStart, activeSession.scheduledEnd)}
@@ -527,7 +614,7 @@ export function FacultyLivePanel({
                   className={`campus-filter-chip ${s.id === activeSession.id ? 'active' : ''}`}
                   onClick={() => setSelectedOpenId(s.id)}
                 >
-                  {s.subjectName} ({s.sessionDate})
+                  {s.subjectName} · {formatDepartmentList(s.allowedDepartments) || s.sessionDate}
                 </button>
               ))}
             </div>
@@ -659,13 +746,14 @@ export function FacultyLivePanel({
       )}
 
       {showNewSubject ? (
-        <FacultyCreateSubjectForm
+        <FacultySubjectForm
           token={token}
           faculty={faculty}
           departments={departments}
           semesters={semesters}
+          existingClasses={classes}
           onCancel={() => setShowNewSubject(false)}
-          onCreated={async (created) => {
+          onSaved={async (created) => {
             setSessionForm((f) => ({ ...f, facultyClassId: String(created.id) }))
             setShowNewSubject(false)
             await onReload()
@@ -683,28 +771,22 @@ export function FacultyLivePanel({
             </button>
           </div>
 
-          {classes.length === 0 ? (
+          {activeClasses.length === 0 ? (
             <p className="campus-notice warn">
-              Create your first subject above to start taking live OTP + GPS attendance.
+              Create an active subject above to start taking live OTP + GPS attendance.
             </p>
           ) : (
             <>
               <div className="campus-grid-2">
-                <label className="form-label">
+                <div className="form-label">
                   <span>Subject <em className="req">Required</em></span>
-                  <select
-                    className="select-box"
-                    required
+                  <SubjectPicker
+                    classes={activeClasses}
                     value={effectiveClassId}
-                    onChange={(e) => setSessionForm((f) => ({ ...f, facultyClassId: e.target.value }))}
-                  >
-                    {classes.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.subjectName} ({c.batchLabel || c.semesterName})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    ariaLabel="Subject"
+                    onChange={(nextId) => setSessionForm((f) => ({ ...f, facultyClassId: nextId }))}
+                  />
+                </div>
 
                 <label className="form-label">
                   <span>Class Mode <em className="req">Required</em></span>
@@ -810,15 +892,45 @@ export function FacultyAcademicPanel({
   semesters,
   onReload,
 }) {
-  const [showCreateSubject, setShowCreateSubject] = useState(false)
+  const [subjectFormState, setSubjectFormState] = useState(null)
+  const [showArchivedClasses, setShowArchivedClasses] = useState(false)
   const [statusFilter, setStatusFilter] = useState('PENDING')
   const [logsModal, setLogsModal] = useState(null)
   const [busyKey, setBusyKey] = useState('')
   const [feedback, setFeedback] = useState(null)
 
+  const activeClassCount = useMemo(
+    () => (classes || []).filter((c) => c.active !== false).length,
+    [classes],
+  )
+  const archivedClassCount = (classes || []).length - activeClassCount
+  const visibleClasses = useMemo(
+    () => (classes || []).filter((c) => showArchivedClasses || c.active !== false),
+    [classes, showArchivedClasses],
+  )
+
   const filteredStudents = (departmentStudents || []).filter(
     (s) => statusFilter === 'ALL' || s.verificationStatus === statusFilter,
   )
+
+  async function handleToggleClassStatus(cls) {
+    setBusyKey(`cls-${cls.id}`)
+    setFeedback(null)
+    try {
+      await toggleFacultyClassStatus(token, cls.id, cls.active === false)
+      setFeedback({
+        type: 'success',
+        message: `${cls.subjectName} (${formatDepartmentList(cls.allowedDepartments)}) ${
+          cls.active === false ? 'restored' : 'archived'
+        }.`,
+      })
+      await onReload()
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message })
+    } finally {
+      setBusyKey('')
+    }
+  }
 
   async function handleVerify(student, approved) {
     setBusyKey(`st-${student.id}`)
@@ -876,15 +988,24 @@ export function FacultyAcademicPanel({
         </p>
       )}
 
-      {showCreateSubject ? (
-        <FacultyCreateSubjectForm
+      {subjectFormState ? (
+        <FacultySubjectForm
+          key={`${subjectFormState.mode}-${subjectFormState.target?.id || 'new'}`}
           token={token}
           faculty={faculty}
           departments={departments}
           semesters={semesters}
-          onCancel={() => setShowCreateSubject(false)}
-          onCreated={async () => {
-            setShowCreateSubject(false)
+          existingClasses={classes}
+          mode={subjectFormState.mode}
+          initialClass={subjectFormState.target}
+          onCancel={() => setSubjectFormState(null)}
+          onSaved={async (saved) => {
+            const actionLabel = subjectFormState.mode === 'edit' ? 'updated' : 'created'
+            setSubjectFormState(null)
+            setFeedback({
+              type: 'success',
+              message: `${saved.subjectName} (${formatDepartmentList(saved.allowedDepartments)}) ${actionLabel}.`,
+            })
             await onReload()
           }}
         />
@@ -892,27 +1013,87 @@ export function FacultyAcademicPanel({
         <div id="academic-subjects" className="bento-card campus-scroll-target">
           <div className="home-section-head">
             <div>
-              <h3>My Subjects ({classes.length})</h3>
-              <p className="campus-subtext">Share join codes with students or auto-publish to selected departments.</p>
+              <h3>My Subjects ({activeClassCount})</h3>
+              <p className="campus-subtext">Each card lists target branch(es), code, batch, and join code.</p>
             </div>
-            <button type="button" className="pill-btn primary" onClick={() => setShowCreateSubject(true)}>
-              + Add Subject
-            </button>
+            <div className="campus-inline-group">
+              {archivedClassCount > 0 && (
+                <button
+                  type="button"
+                  className={`campus-filter-chip ${showArchivedClasses ? 'active' : ''}`}
+                  onClick={() => setShowArchivedClasses((prev) => !prev)}
+                >
+                  {showArchivedClasses ? 'Hide Archived' : `Archived (${archivedClassCount})`}
+                </button>
+              )}
+              <button
+                type="button"
+                className="pill-btn primary"
+                onClick={() => setSubjectFormState({ mode: 'create', target: null })}
+              >
+                + Add Subject
+              </button>
+            </div>
           </div>
 
           <div className="campus-chip-list">
-            {classes.length === 0 ? (
-              <p className="campus-subtext">No subjects created yet.</p>
+            {visibleClasses.length === 0 ? (
+              <p className="campus-subtext">No active subjects yet.</p>
             ) : (
-              classes.map((c) => (
-                <div key={c.id} className="campus-mini-card">
-                  <strong>{c.subjectName} {c.subjectCode ? `(${c.subjectCode})` : ''}</strong>
-                  <span>
-                    {c.semesterName} · Batch {c.batchLabel || 'All'} · Join Code:{' '}
-                    <strong className="campus-mono">{c.joinCode}</strong>
-                  </span>
-                </div>
-              ))
+              visibleClasses.map((c) => {
+                const isArchived = c.active === false
+                return (
+                  <div key={c.id} className={`campus-mini-card ${isArchived ? 'is-archived' : ''}`}>
+                    <div className="campus-mini-card-head">
+                      <strong>
+                        {c.subjectName} {c.subjectCode ? `(${c.subjectCode})` : ''}
+                      </strong>
+                      <span className="campus-tag">{formatSubjectType(c.subjectType)}</span>
+                      {isArchived && <span className="campus-pill warn">Archived</span>}
+                    </div>
+                    <div className="campus-chip-row">
+                      {(c.allowedDepartments || []).map((d) => (
+                        <span key={d.id} className="campus-tag" title={d.name}>
+                          {formatDepartmentLabel(d)}
+                        </span>
+                      ))}
+                    </div>
+                    <span>
+                      {c.semesterName} · Batch {c.batchLabel ? shortBatch(c.batchLabel) : 'All'} · Join{' '}
+                      <strong className="campus-mono">{c.joinCode}</strong> ·{' '}
+                      {c.openToDepartments ? 'Open to Branch' : 'Code Only'}
+                    </span>
+                    <div className="campus-mini-card-actions">
+                      <button
+                        type="button"
+                        className="pill-btn secondary compact"
+                        onClick={() => setSubjectFormState({ mode: 'clone', target: c })}
+                      >
+                        Copy to Branch
+                      </button>
+                      <button
+                        type="button"
+                        className="pill-btn secondary compact"
+                        onClick={() => setSubjectFormState({ mode: 'edit', target: c })}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="pill-btn secondary compact"
+                        disabled={busyKey === `cls-${c.id}`}
+                        onClick={() => handleToggleClassStatus(c)}
+                      >
+                        {busyKey === `cls-${c.id}`
+                          ? 'Saving…'
+                          : isArchived
+                            ? 'Restore'
+                            : 'Archive'}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })
             )}
           </div>
         </div>
@@ -1223,6 +1404,11 @@ function FacultySessionReportsCard({
               <div className="campus-session-title-wrap">
                 <h3>{sheetSession.subjectName}</h3>
                 <div className="campus-meta-pills">
+                  {sheetSession.allowedDepartments?.length > 0 && (
+                    <span className="campus-tag">
+                      {formatDepartmentList(sheetSession.allowedDepartments)}
+                    </span>
+                  )}
                   <span className="campus-meta-chip">
                     <Icon name="calendar" />
                     {formatSessionDateHeading(sheetSession.sessionDate)} ·{' '}
@@ -1404,12 +1590,18 @@ function FacultySessionReportsCard({
                     <div className="report-session-main">
                       <div className="report-session-title-row">
                         <strong>{s.subjectName}</strong>
+                        {s.allowedDepartments?.length > 0 && (
+                          <span className="campus-tag">
+                            {formatDepartmentList(s.allowedDepartments)}
+                          </span>
+                        )}
                         <span className="campus-tag">{formatClassMode(s.classModeLabel)}</span>
                       </div>
                       <div className="campus-meta-pills">
                         <span className="campus-meta-chip">
                           <Icon name="cap" />
-                          {s.semesterName} · {s.academicYearLabel}
+                          {s.semesterName}
+                          {s.batchLabel ? ` · ${shortBatch(s.batchLabel)}` : ` · ${s.academicYearLabel}`}
                         </span>
                         <span className="campus-meta-chip">
                           <Icon name="calendar" />
@@ -1446,8 +1638,12 @@ function FacultySessionReportsCard({
 }
 
 export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
+  const activeClasses = useMemo(
+    () => (classes || []).filter((c) => c.active !== false),
+    [classes],
+  )
   const [form, setForm] = useState(() => ({
-    facultyClassId: classes[0]?.id ? String(classes[0].id) : '',
+    facultyClassId: activeClasses[0]?.id ? String(activeClasses[0].id) : '',
     dayOfWeek: WEEKDAYS[Math.min(5, (new Date().getDay() + 6) % 7)],
     startTime: '10:00',
     endTime: '11:00',
@@ -1455,7 +1651,9 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
   }))
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState(null)
-  const effectiveClassId = form.facultyClassId || (classes[0]?.id ? String(classes[0].id) : '')
+  const effectiveClassId = activeClasses.some((c) => String(c.id) === form.facultyClassId)
+    ? form.facultyClassId
+    : (activeClasses[0]?.id ? String(activeClasses[0].id) : '')
 
   async function handleAddSlot(event) {
     event.preventDefault()
@@ -1493,24 +1691,21 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
 
   return (
     <div className="campus-stack">
-      {classes.length > 0 && (
+      {activeClasses.length > 0 && (
         <form className="bento-card campus-form" onSubmit={handleAddSlot}>
           <div className="home-section-head">
             <h3>Add Weekly Routine Slot</h3>
           </div>
           <div className="campus-grid-2">
-            <label className="form-label">
+            <div className="form-label">
               <span>Subject</span>
-              <select
-                className="select-box"
+              <SubjectPicker
+                classes={activeClasses}
                 value={effectiveClassId}
-                onChange={(e) => setForm((f) => ({ ...f, facultyClassId: e.target.value }))}
-              >
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.subjectName}</option>
-                ))}
-              </select>
-            </label>
+                ariaLabel="Routine subject"
+                onChange={(nextId) => setForm((f) => ({ ...f, facultyClassId: nextId }))}
+              />
+            </div>
             <label className="form-label">
               <span>Day</span>
               <select
@@ -1590,7 +1785,11 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
                     <div className="class-meta">
                       <strong>{slot.subjectName}</strong>
                       <span>
-                        {formatTimeRange(slot.startTime, slot.endTime)} · {slot.roomLabel || 'Room TBA'} · Batch {slot.batchLabel || 'All'}
+                        {formatTimeRange(slot.startTime, slot.endTime)} · {slot.roomLabel || 'Room TBA'}
+                        {slot.allowedDepartments?.length > 0
+                          ? ` · ${formatDepartmentList(slot.allowedDepartments)}`
+                          : ''}
+                        {' '}· Batch {slot.batchLabel ? shortBatch(slot.batchLabel) : 'All'}
                       </span>
                     </div>
                     <button

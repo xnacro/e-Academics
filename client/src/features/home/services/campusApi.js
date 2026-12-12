@@ -39,6 +39,10 @@ export const cancelFacultySelfRequest = (token) =>
   apiRequest('/faculty/request', 'DELETE', token)
 export const createFacultyClass = (token, payload) =>
   apiRequest('/faculty-classes', 'POST', token, payload)
+export const updateFacultyClass = (token, id, payload) =>
+  apiRequest(`/faculty-classes/${id}`, 'PUT', token, payload)
+export const toggleFacultyClassStatus = (token, id, active) =>
+  apiRequest(`/faculty-classes/${id}/status`, 'PATCH', token, { active })
 
 export const getStudentTimetable = (token, userId) =>
   apiRequest(`/timetable-slots/for-student/${userId}`, 'GET', token)

@@ -1,3 +1,5 @@
+import { formatBranchShort } from '../../auth/data/campusOptions'
+
 export function formatTimeRange(start, end) {
   const short = (value) => (value ? String(value).slice(0, 5) : '--:--')
   return `${short(start)} - ${short(end)}`
@@ -6,6 +8,38 @@ export function formatTimeRange(start, end) {
 export function shortBatch(batchLabel) {
   if (!batchLabel || batchLabel.length !== 9) return batchLabel || ''
   return `${batchLabel.slice(0, 4)}-${batchLabel.slice(7, 9)}`
+}
+
+export function formatDepartmentLabel(dept) {
+  if (!dept) return ''
+  if (dept.name) return formatBranchShort(dept.name)
+  return dept.code || ''
+}
+
+export function formatDepartmentList(allowedDepartments) {
+  if (!Array.isArray(allowedDepartments) || allowedDepartments.length === 0) return ''
+  return allowedDepartments.map(formatDepartmentLabel).filter(Boolean).join(', ')
+}
+
+export function formatSubjectType(subjectType) {
+  return subjectType === 'LAB' ? 'Lab' : 'Theory'
+}
+
+export function formatClassOptionLabel(cls) {
+  if (!cls) return ''
+  const codePart = cls.subjectCode ? ` [${cls.subjectCode}]` : ''
+  const deptPart = formatDepartmentList(cls.allowedDepartments)
+  const batchPart = cls.batchLabel ? shortBatch(cls.batchLabel) : ''
+  const typePart = cls.subjectType === 'LAB' ? 'Lab' : ''
+  return [
+    `${cls.subjectName}${codePart}`,
+    deptPart,
+    typePart,
+    cls.semesterName,
+    batchPart,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 const ATTENDANCE_STATUS_LABELS = {

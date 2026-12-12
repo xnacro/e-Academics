@@ -35,6 +35,7 @@ import {
   listSemesters,
 } from './services/campusApi'
 import './home.css'
+import { formatDepartmentList } from './utils/campusFormat'
 
 const FEATURE_TILES = [
   { id: 'subjects', label: 'Subjects', icon: 'book', tab: 'academic', anchorId: 'academic-subjects', tone: 'blue' },
@@ -177,7 +178,7 @@ async function fetchCampusWorkspace(token, cachedCatalogs = null) {
     const [departments, semesters, classes, sessions, timetable, departmentStudents] = await Promise.all([
       deptReq,
       semReq,
-      listFacultyClasses(token, ctx.faculty.id, true),
+      listFacultyClasses(token, ctx.faculty.id, false),
       listFacultySessions(token, ctx.faculty.id),
       listFacultyTimetable(token, ctx.faculty.id, false),
       listDepartmentStudents(token, { departmentId: ctx.faculty.departmentId, activeOnly: true }),
@@ -408,7 +409,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
     const pendingStudents = (workspace.facultyData.departmentStudents || []).filter(
       (s) => s.verificationStatus === 'PENDING',
     ).length
-    const subjectCount = (workspace.facultyData.classes || []).length
+    const subjectCount = (workspace.facultyData.classes || []).filter((c) => c.active !== false).length
     return {
       sessionCount: sessions.length,
       openCount,
@@ -426,7 +427,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
           id: `open-${s.id}`,
           title: s.subjectName,
           time: shortTimeRange(s.scheduledStart, s.scheduledEnd),
-          room: s.roomLabel || 'Room TBA',
+          room: [formatDepartmentList(s.allowedDepartments), s.roomLabel || 'Room TBA']
+            .filter(Boolean)
+            .join(' · '),
           status: 'Live OTP',
           statusType: 'ongoing',
           tone: 'blue',
@@ -438,7 +441,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
           id: `slot-${slot.id}`,
           title: slot.subjectName,
           time: shortTimeRange(slot.startTime, slot.endTime),
-          room: slot.roomLabel || 'Room TBA',
+          room: [formatDepartmentList(slot.allowedDepartments), slot.roomLabel || 'Room TBA']
+            .filter(Boolean)
+            .join(' · '),
           status: 'Scheduled',
           statusType: 'next',
           tone: 'purple',
