@@ -196,7 +196,7 @@ export function SubjectPicker({
         onClick={toggleMenu}
       >
         <span
-          className={`subject-picker-icon ${selectedIsLab ? 'tone-purple' : 'tone-amber'}`}
+          className={`subject-picker-icon ${selectedIsLab ? 'tone-purple' : 'tone-blue'}`}
           aria-hidden="true"
         >
           <Icon name={selectedIsLab ? 'code' : 'book'} />
@@ -291,7 +291,7 @@ export function SubjectPicker({
                     onClick={() => selectOption(c)}
                   >
                     <span
-                      className={`subject-picker-option-icon ${isLab ? 'tone-purple' : 'tone-amber'}`}
+                      className={`subject-picker-option-icon ${isLab ? 'tone-purple' : 'tone-blue'}`}
                       aria-hidden="true"
                     >
                       <Icon name={isLab ? 'code' : 'book'} />

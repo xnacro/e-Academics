@@ -762,10 +762,7 @@ export function FacultyLivePanel({
       ) : (
         <form className="bento-card campus-form" onSubmit={handleStartSession}>
           <div className="home-section-head">
-            <div>
-              <span className="bento-eyebrow">FACULTY ATTENDANCE LAUNCHER</span>
-              <h3>Take Class Attendance</h3>
-            </div>
+            <h3>Take Class Attendance</h3>
             <button type="button" className="pill-btn secondary" onClick={() => setShowNewSubject(true)}>
               + New Subject
             </button>
