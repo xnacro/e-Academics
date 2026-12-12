@@ -73,7 +73,12 @@ export function StudentEnrollmentCard({
     return (
       <div className="bento-card">
         <div className="home-section-head">
-          <h3>Student Academic Record</h3>
+          <div className="home-icon-heading" title="Verified student academic profile">
+            <span className="home-heading-icon" aria-hidden="true">
+              <Icon name="cap" />
+            </span>
+            <h3>Academic Record</h3>
+          </div>
           <span
             className={`campus-pill ${
               student.verificationStatus === 'VERIFIED'
@@ -83,34 +88,35 @@ export function StudentEnrollmentCard({
                   : 'warn'
             }`}
           >
+            <Icon name={student.verificationStatus === 'VERIFIED' ? 'shieldCheck' : 'clock'} />
             {student.verificationStatus}
           </span>
         </div>
 
         <div className="bento-kv-list">
           <div>
-            <span>Department</span>
+            <span><Icon name="building" /> Department</span>
             <strong>{student.departmentName} ({student.departmentCode})</strong>
           </div>
           <div>
-            <span>Semester</span>
+            <span><Icon name="cap" /> Semester</span>
             <strong>{student.semesterName} · {student.academicYearLabel}</strong>
           </div>
           <div>
-            <span>Roll Number</span>
+            <span><Icon name="hash" /> Roll No</span>
             <strong className="campus-mono">{student.rollNumber}</strong>
           </div>
           <div>
-            <span>Registration No</span>
-            <strong className="campus-mono">{student.registrationNumber || 'Not added yet'}</strong>
+            <span><Icon name="shieldCheck" /> Reg No</span>
+            <strong className="campus-mono">{student.registrationNumber || 'Pending'}</strong>
           </div>
           <div>
-            <span>Batch / Session</span>
+            <span><Icon name="calendar" /> Session</span>
             <strong>{student.batchLabel}</strong>
           </div>
           {student.verifiedByName && (
             <div>
-              <span>Reviewed By</span>
+              <span><Icon name="check" /> Reviewer</span>
               <strong>{student.verifiedByName}</strong>
             </div>
           )}

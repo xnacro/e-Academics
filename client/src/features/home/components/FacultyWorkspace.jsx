@@ -342,20 +342,25 @@ export function FacultyLivePanel({
     : (activeClasses[0]?.id ? String(activeClasses[0].id) : '')
 
   useEffect(() => {
-    if (!activeSession) return
+    if (!activeSession) return undefined
+    const controller = new AbortController()
     let mounted = true
     Promise.all([
-      getSessionRecords(token, activeSession.id),
-      getSessionReconciliation(token, activeSession.id),
+      getSessionRecords(token, activeSession.id, { signal: controller.signal }),
+      getSessionReconciliation(token, activeSession.id, { signal: controller.signal }),
     ])
       .then(([recs, recSummary]) => {
         if (!mounted) return
         setRecords(recs)
         setReconciliation(recSummary)
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!mounted || err?.name === 'AbortError') return
+        setFeedback({ type: 'error', message: err.message })
+      })
     return () => {
       mounted = false
+      controller.abort()
     }
   }, [token, activeSession])
 
@@ -562,18 +567,18 @@ export function FacultyLivePanel({
                     {formatDepartmentList(activeSession.allowedDepartments)}
                   </span>
                 )}
-                <span className="campus-meta-chip">
+                <span className="campus-meta-chip" title={activeSession.semesterName}>
                   <Icon name="cap" />
-                  {activeSession.semesterName}
+                  {String(activeSession.semesterName || '').replace(/\bSemester\b/i, 'Sem').trim()}
                   {activeSession.batchLabel ? ` · ${shortBatch(activeSession.batchLabel)}` : ''}
                 </span>
                 <span className="campus-meta-chip">
-                  <Icon name="calendar" />
+                  <Icon name="clock" />
                   {formatTimeRange(activeSession.scheduledStart, activeSession.scheduledEnd)}
                 </span>
                 <span className="campus-meta-chip">
                   <Icon name="mapPin" />
-                  {activeSession.roomLabel || 'Room TBA'}
+                  {activeSession.roomLabel || 'TBA'}
                 </span>
                 {activeSession.topicCovered && (
                   <span className="campus-meta-chip">
@@ -586,8 +591,8 @@ export function FacultyLivePanel({
                     className="campus-meta-chip"
                     title="Unclosed sessions automatically close after the 5-hour upper limit"
                   >
-                    <Icon name="shieldCheck" />
-                    Auto-closes{' '}
+                    <Icon name="clock" />
+                    Auto{' '}
                     {new Date(activeSession.autoCloseAt).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
@@ -696,18 +701,32 @@ export function FacultyLivePanel({
 
           <div className="campus-history-list">
             {records.length === 0 ? (
-              <p className="campus-subtext">Waiting for student OTP check-ins…</p>
+              <p className="campus-inline-empty">
+                <Icon name="clock" />
+                <span>Waiting for OTP check-ins…</span>
+              </p>
             ) : (
               records.map((rec) => (
                 <div key={rec.id} className="campus-history-row">
                   <div>
-                    <strong>{rec.studentDisplayName}</strong>{' '}
-                    <span className="campus-mono campus-subtext">
-                      ({rec.rollNumber}{rec.registrationNumber ? ` · Reg ${rec.registrationNumber}` : ''})
-                    </span>
-                    <div className="campus-subtext">
-                      {rec.departmentCode} · {rec.batchLabel} ·{' '}
-                      {rec.distanceFromCampusMeters != null ? `${Math.round(rec.distanceFromCampusMeters)}m` : 'Manual'}
+                    <div className="campus-inline-group">
+                      <strong>{rec.studentDisplayName}</strong>
+                      {rec.registrationNumber ? (
+                        <span className="analytics-reg-badge campus-mono">{rec.registrationNumber}</span>
+                      ) : (
+                        <span className="campus-tag campus-mono">{rec.rollNumber}</span>
+                      )}
+                    </div>
+                    <div className="campus-meta-pills" style={{ marginTop: 4 }}>
+                      <span className="campus-tag">{rec.departmentCode}</span>
+                      <span className="campus-meta-chip">
+                        <Icon name="calendar" />
+                        {shortBatch(rec.batchLabel)}
+                      </span>
+                      <span className="campus-meta-chip">
+                        <Icon name="mapPin" />
+                        {rec.distanceFromCampusMeters != null ? `${Math.round(rec.distanceFromCampusMeters)}m` : 'Manual'}
+                      </span>
                     </div>
                   </div>
 
@@ -764,9 +783,14 @@ export function FacultyLivePanel({
       ) : (
         <form className="bento-card campus-form" onSubmit={handleStartSession}>
           <div className="home-section-head">
-            <h3>Take Class Attendance</h3>
-            <button type="button" className="pill-btn secondary" onClick={() => setShowNewSubject(true)}>
-              + New Subject
+            <div className="home-icon-heading" title="Start a live attendance session">
+              <span className="home-heading-icon" aria-hidden="true">
+                <Icon name="sparkles" />
+              </span>
+              <h3>Take Attendance</h3>
+            </div>
+            <button type="button" className="pill-btn secondary compact" onClick={() => setShowNewSubject(true)}>
+              + Subject
             </button>
           </div>
 
@@ -1798,7 +1822,12 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
       {activeClasses.length > 0 && (
         <form className="bento-card campus-form" onSubmit={handleAddSlot}>
           <div className="home-section-head">
-            <h3>Add Weekly Routine Slot</h3>
+            <div className="home-icon-heading" title="Add weekly routine slot">
+              <span className="home-heading-icon" aria-hidden="true">
+                <Icon name="calendar" />
+              </span>
+              <h3>Add Routine Slot</h3>
+            </div>
           </div>
           <div className="campus-grid-2">
             <div className="form-label">
@@ -1866,16 +1895,27 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
 
       {timetable.length === 0 ? (
         <div className="bento-card">
-          <h3>No Weekly Routine Slots Yet</h3>
-          <p className="campus-subtext">
-            Add slots above or check &ldquo;Save to weekly routine&rdquo; when starting a Regular attendance session.
+          <div className="home-icon-heading">
+            <span className="home-heading-icon" aria-hidden="true">
+              <Icon name="calendar" />
+            </span>
+            <h3>Weekly Routine</h3>
+          </div>
+          <p className="campus-inline-empty" style={{ marginTop: 10 }}>
+            <Icon name="clock" />
+            <span>No routine slots added yet</span>
           </p>
         </div>
       ) : (
         WEEKDAYS.filter((day) => timetable.some((slot) => slot.dayOfWeek === day)).map((day) => (
           <div key={day} className="home-classes-card">
             <div className="home-section-head">
-              <h3>{day}</h3>
+              <div className="home-icon-heading">
+                <span className="home-heading-icon" aria-hidden="true">
+                  <Icon name="calendar" />
+                </span>
+                <h3>{day}</h3>
+              </div>
             </div>
             <div className="home-classes-list">
               {timetable
@@ -1889,11 +1929,11 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
                     <div className="class-meta">
                       <strong>{slot.subjectName}</strong>
                       <span>
-                        {formatTimeRange(slot.startTime, slot.endTime)} · {slot.roomLabel || 'Room TBA'}
+                        {formatTimeRange(slot.startTime, slot.endTime)} · {slot.roomLabel || 'TBA'}
                         {slot.allowedDepartments?.length > 0
                           ? ` · ${formatDepartmentList(slot.allowedDepartments)}`
                           : ''}
-                        {' '}· Batch {slot.batchLabel ? shortBatch(slot.batchLabel) : 'All'}
+                        {' · '}{slot.batchLabel ? shortBatch(slot.batchLabel) : 'All'}
                       </span>
                     </div>
                     <button

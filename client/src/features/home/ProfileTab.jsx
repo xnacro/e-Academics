@@ -154,9 +154,20 @@ export function ProfileTab({
       <div className="home-panel-head">
         <div>
           <h2>
-            Campus <span className="home-highlight">Profile</span>
+            <span className="home-highlight">Profile</span>
           </h2>
-          <p>{shortCollege} • {shortBranch || 'Digital Campus'}</p>
+          <div className="home-identity-strip home-panel-chips">
+            <span className="id-chip">
+              <Icon name="building" />
+              <span>{shortCollege}</span>
+            </span>
+            {shortBranch && (
+              <span className="id-chip accent">
+                <Icon name="cap" />
+                <span>{shortBranch}</span>
+              </span>
+            )}
+          </div>
         </div>
         {onNavigateTab && (
           <button type="button" className="home-back-chip" onClick={() => onNavigateTab('home')}>
@@ -658,7 +669,7 @@ export function ProfileTab({
                   className="pill-btn campus-gold-btn"
                   onClick={() => onNavigateTab('academic')}
                 >
-                  <span>Open Academic &amp; Attendance</span>
+                  <span>Open Academic</span>
                   <Icon name="arrow" />
                 </button>
               )}

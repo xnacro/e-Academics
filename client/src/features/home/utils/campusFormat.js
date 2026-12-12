@@ -43,7 +43,7 @@ export function formatClassOptionLabel(cls) {
 }
 
 const ATTENDANCE_STATUS_LABELS = {
-  PRESENT: 'Present ✓',
+  PRESENT: 'Present',
   PENDING_VERIFICATION: 'Pending Verify',
   MANUAL_OVERRIDE: 'Approved',
   ABSENT: 'Absent',

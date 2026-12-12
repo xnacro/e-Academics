@@ -561,8 +561,19 @@ public class AttendanceSessionService {
                 .toList();
     }
 
+    @Transactional
     public List<AttendanceRecordResponse> getSessionRecords(Long sessionId) {
-        findSessionOrThrow(sessionId);
+        return getSessionRecords(sessionId, null);
+    }
+
+    @Transactional
+    public List<AttendanceRecordResponse> getSessionRecords(Long sessionId, UUID requesterUserId) {
+        AttendanceSession session = findSessionOrThrow(sessionId);
+        FacultyClass fc = session.getFacultyClass();
+        if (requesterUserId != null && !fc.getFaculty().getUser().getId().equals(requesterUserId)) {
+            throw new AccessDeniedException("You can only view attendance records for your own classes");
+        }
+        expireIfNeeded(session, clock.instant());
         return recordRepository.findBySessionIdWithDetails(sessionId).stream()
                 .map(AttendanceRecordResponse::from)
                 .toList();

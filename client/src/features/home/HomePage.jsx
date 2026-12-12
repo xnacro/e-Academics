@@ -829,9 +829,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                             </span>
                           )}
                           {student && (
-                            <span className="id-chip accent">
+                            <span className="id-chip accent" title={`Session ${student.batchLabel}`}>
                               <Icon name="calendar" />
-                              <span>Session {shortBatch(student.batchLabel)}</span>
+                              <span>{shortBatch(student.batchLabel)}</span>
                             </span>
                           )}
                           {!faculty && !pendingFaculty && !student && profile?.username && (
@@ -933,18 +933,29 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                     onClick={() => openTab('academic')}
                   >
                     <div className="att-left">
-                      <span className="att-eyebrow">{faculty ? 'FACULTY WORKSPACE' : 'LIVE RECORD'}</span>
+                      <span className="att-eyebrow">{faculty ? 'WORKSPACE' : 'LIVE RECORD'}</span>
                       <h2>{faculty ? 'Sessions & Queue' : 'Attendance'}</h2>
                       <div className="att-metrics">
                         {faculty ? (
                           <>
-                            <span className="att-stat">Subjects: {facultyStats.subjectCount}</span>
-                            <span className="att-stat muted">Pending Students: {facultyStats.pendingStudents}</span>
+                            <span className="att-stat">
+                              <Icon name="book" />
+                              {facultyStats.subjectCount} subjects
+                            </span>
+                            <span className="att-stat muted">
+                              <Icon name="users" />
+                              {facultyStats.pendingStudents} pending
+                            </span>
                           </>
                         ) : (
                           <>
-                            <span className="att-stat">Present: {summaryStats.present}</span>
-                            <span className="att-stat muted">Absent: {summaryStats.absent}</span>
+                            <span className="att-stat">
+                              <Icon name="check" />
+                              {summaryStats.present} present
+                            </span>
+                            <span className="att-stat muted">
+                              {summaryStats.absent} absent
+                            </span>
                           </>
                         )}
                       </div>
@@ -1084,9 +1095,18 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
               <div className="home-panel-head">
                 <div>
                   <h2>
-                    <span className="home-highlight">Academic</span> Workspace
+                    <span className="home-highlight">Academic</span>
                   </h2>
-                  <p>{branchShort} • {collegeShort}</p>
+                  <div className="home-identity-strip home-panel-chips">
+                    <span className="id-chip">
+                      <Icon name="cap" />
+                      <span>{branchShort}</span>
+                    </span>
+                    <span className="id-chip">
+                      <Icon name="building" />
+                      <span>{collegeShort}</span>
+                    </span>
+                  </div>
                 </div>
                 <button type="button" className="home-back-chip" onClick={() => openTab('home')}>
                   <Icon name="chevronLeft" />
@@ -1131,9 +1151,18 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
               <div className="home-panel-head">
                 <div>
                   <h2>
-                    <span className="home-highlight">Timetable</span> &amp; Schedule
+                    <span className="home-highlight">Timetable</span>
                   </h2>
-                  <p>Live weekly routine for {branchShort}</p>
+                  <div className="home-identity-strip home-panel-chips">
+                    <span className="id-chip accent">
+                      <Icon name="calendar" />
+                      <span>Weekly Routine</span>
+                    </span>
+                    <span className="id-chip">
+                      <Icon name="cap" />
+                      <span>{branchShort}</span>
+                    </span>
+                  </div>
                 </div>
                 <button type="button" className="home-back-chip" onClick={() => openTab('home')}>
                   <Icon name="chevronLeft" />
@@ -1165,7 +1194,12 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                   <h2>
                     <span className="home-highlight">{collegeShort}</span> Hub
                   </h2>
-                  <p>Messages, Community, Syllabus &amp; Connect roadmap</p>
+                  <div className="home-identity-strip home-panel-chips">
+                    <span className="id-chip">
+                      <Icon name="sparkles" />
+                      <span>Community &amp; Roadmap</span>
+                    </span>
+                  </div>
                 </div>
                 <button type="button" className="home-back-chip" onClick={() => openTab('home')}>
                   <Icon name="chevronLeft" />

@@ -184,7 +184,7 @@ export function SubjectPicker({
       {open && (
         <div className="subject-picker-popover">
           <div className="subject-picker-popover-head">
-            <span className="subject-picker-eyebrow">SELECT CLASS &amp; TARGET BRANCH</span>
+            <span className="subject-picker-eyebrow">SELECT SUBJECT</span>
             <span className="subject-picker-count">{totalCount}</span>
           </div>
 
@@ -238,7 +238,8 @@ export function SubjectPicker({
                     </span>
 
                     <div className="subject-picker-option-body">
-                      <div className="subject-picker-option-kicker">
+                      <div className="subject-picker-title-row">
+                        <span className="subject-picker-option-name">{c.subjectName}</span>
                         {c.subjectCode && (
                           <span
                             className="subject-picker-kicker-code campus-mono"
@@ -247,27 +248,14 @@ export function SubjectPicker({
                             {c.subjectCode}
                           </span>
                         )}
-                        {c.subjectCode && (
-                          <span className="subject-picker-kicker-sep" aria-hidden="true">·</span>
-                        )}
-                        <span className={`subject-picker-kicker-type ${isLab ? 'is-lab' : ''}`}>
-                          {formatSubjectType(c.subjectType)}
-                        </span>
                       </div>
 
-                      <div className="subject-picker-option-name">{c.subjectName}</div>
-
-                      {(c.allowedDepartments || []).length > 0 && (
-                        <div className="subject-picker-branches">
-                          {c.allowedDepartments.map((d) => (
-                            <span key={d.id} className="subject-picker-branch">
-                              {formatDepartmentLabel(d)}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="subject-picker-meta-group">
+                      <div className="subject-picker-sub-row">
+                        {(c.allowedDepartments || []).map((d) => (
+                          <span key={d.id} className="subject-picker-branch">
+                            {formatDepartmentLabel(d)}
+                          </span>
+                        ))}
                         {shortSemester && (
                           <span
                             className="subject-picker-meta-item"
@@ -283,6 +271,9 @@ export function SubjectPicker({
                         >
                           <Icon name="calendar" />
                           <span>{shortSession}</span>
+                        </span>
+                        <span className={`subject-picker-kicker-type ${isLab ? 'is-lab' : ''}`}>
+                          · {formatSubjectType(c.subjectType)}
                         </span>
                       </div>
                     </div>

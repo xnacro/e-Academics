@@ -113,10 +113,21 @@ export function StudentLiveSessionsCard({
 
   return (
     <div className="bento-card campus-live-card">
-      <div className="home-section-head">
-        <div>
-          <h3>Ongoing Attendance</h3>
-          <p className="campus-subtext">{branchShort} · {sessionShort}</p>
+      <div className="home-section-head student-live-head">
+        <div className="student-live-title-group">
+          <div className="home-icon-heading">
+            <span className="home-heading-icon" aria-hidden="true">
+              <Icon name="shieldCheck" />
+            </span>
+            <h3>Live Attendance</h3>
+          </div>
+          <div className="campus-meta-pills" style={{ marginTop: 6 }}>
+            <span className="campus-tag">{branchShort}</span>
+            <span className="campus-meta-chip">
+              <Icon name="calendar" />
+              {sessionShort}
+            </span>
+          </div>
         </div>
         <span className={`campus-pill ${openSessions.length > 0 ? 'live' : ''}`}>
           {openSessions.length > 0 && <span className="live-dot-pulse" aria-hidden="true" />}
@@ -148,21 +159,6 @@ export function StudentLiveSessionsCard({
                 <div className="campus-session-top">
                   <div className="campus-session-title-wrap">
                     <strong>{session.subjectName}</strong>
-                    <div className="campus-meta-pills">
-                      <span className="campus-meta-chip">
-                        <Icon name="user" />
-                        {session.facultyDisplayName}
-                      </span>
-                      <span className="campus-meta-chip">
-                        <Icon name="calendar" />
-                        {formatTimeRange(session.scheduledStart, session.scheduledEnd)}
-                      </span>
-                      <span className="campus-meta-chip">
-                        <Icon name="mapPin" />
-                        {session.roomLabel || 'Room TBA'}
-                      </span>
-                      <span className="campus-tag">{formatClassMode(session.classModeLabel)}</span>
-                    </div>
                   </div>
                   {existing ? (
                     <span className={`campus-pill ${attendanceStatusTone(existing.status)}`}>
@@ -188,6 +184,22 @@ export function StudentLiveSessionsCard({
                       {isOpen ? 'Hide' : 'Enter OTP'}
                     </button>
                   )}
+                </div>
+
+                <div className="campus-meta-pills" style={{ marginTop: 0 }}>
+                  <span className="campus-meta-chip">
+                    <Icon name="user" />
+                    {session.facultyDisplayName}
+                  </span>
+                  <span className="campus-meta-chip">
+                    <Icon name="clock" />
+                    {formatTimeRange(session.scheduledStart, session.scheduledEnd)}
+                  </span>
+                  <span className="campus-meta-chip">
+                    <Icon name="mapPin" />
+                    {session.roomLabel || 'TBA'}
+                  </span>
+                  <span className="campus-tag">{formatClassMode(session.classModeLabel)}</span>
                 </div>
 
                 {!existing && isOpen && (
@@ -685,16 +697,27 @@ export function StudentCalendarPanel({ student, pendingFaculty, timetable }) {
     <div className="campus-stack">
       {timetable.length === 0 ? (
         <div className="bento-card">
-          <h3>No Routine Slots Added Yet</h3>
-          <p className="campus-subtext">
-            When your faculty starts a Regular class and chooses to add it to the routine, your weekly schedule appears here automatically.
+          <div className="home-icon-heading">
+            <span className="home-heading-icon" aria-hidden="true">
+              <Icon name="calendar" />
+            </span>
+            <h3>Weekly Routine</h3>
+          </div>
+          <p className="campus-inline-empty" style={{ marginTop: 10 }}>
+            <Icon name="clock" />
+            <span>No routine slots added yet</span>
           </p>
         </div>
       ) : (
         WEEKDAYS.filter((day) => timetable.some((slot) => slot.dayOfWeek === day)).map((day) => (
           <div key={day} className="home-classes-card">
             <div className="home-section-head">
-              <h3>{day}</h3>
+              <div className="home-icon-heading">
+                <span className="home-heading-icon" aria-hidden="true">
+                  <Icon name="calendar" />
+                </span>
+                <h3>{day}</h3>
+              </div>
               {day === todayName && <span className="campus-pill live">Today</span>}
             </div>
             <div className="home-classes-list">
@@ -709,7 +732,7 @@ export function StudentCalendarPanel({ student, pendingFaculty, timetable }) {
                     <div className="class-meta">
                       <strong>{slot.subjectName}</strong>
                       <span>
-                        {formatTimeRange(slot.startTime, slot.endTime)} · {slot.roomLabel || 'Room TBA'} · {slot.facultyDisplayName}
+                        {formatTimeRange(slot.startTime, slot.endTime)} · {slot.roomLabel || 'TBA'} · {slot.facultyDisplayName}
                       </span>
                     </div>
                     <span className="class-badge next">{slot.subjectCode || slot.batchLabel || 'Class'}</span>

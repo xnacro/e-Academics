@@ -895,12 +895,20 @@
 }
 
 .att-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(54, 201, 120, 0.16);
   color: #6ce9a6;
   font-size: 12px;
   font-weight: 600;
+}
+
+.att-stat svg {
+  font-size: 12px;
+  flex-shrink: 0;
 }
 
 .att-stat.muted {
@@ -1409,6 +1417,10 @@
   border-color: #131823;
 }
 
+.home-panel-chips {
+  margin-top: 6px;
+}
+
 .home-panel-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1485,7 +1497,16 @@
 }
 
 .bento-kv-list span {
-  color: #6b7688;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #5f6c80;
+}
+
+.bento-kv-list span svg {
+  font-size: 13px;
+  color: #1a73e8;
+  flex-shrink: 0;
 }
 
 .bento-kv-list strong {
@@ -2130,11 +2151,14 @@
 }
 
 .campus-tag {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
   background: #eef4ff;
-  color: #1849a9;
+  border: 1px solid #d5e4ff;
+  color: #0749a8;
   font-size: 11px;
   font-weight: 700;
 }
@@ -2170,7 +2194,7 @@
 .campus-live-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   border-color: #bfd7ff;
   box-shadow: 0 10px 26px rgba(24, 112, 224, 0.08);
 }
@@ -2198,11 +2222,11 @@
 }
 
 .campus-meta-pills {
-  margin-top: 6px;
+  margin-top: 8px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 7px 12px;
 }
 
 .campus-meta-chip {
@@ -2275,20 +2299,30 @@
   background: #fcfbf8;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+}
+
+.student-live-head {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+}
+
+.student-live-title-group {
+  flex: 1;
+  min-width: 0;
 }
 
 .campus-session-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .campus-session-title-wrap {
   flex: 1;
-  min-width: 190px;
+  min-width: 0;
 }
 
 .campus-session-title-wrap strong {
@@ -2325,8 +2359,17 @@
   min-width: 210px;
 }
 
-.faculty-headcount-input {
-  width: 124px;
+.faculty-headcount-group {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.solo-input.faculty-headcount-input {
+  width: 112px;
+  min-width: 112px;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 14px;
 }
 
 .campus-otp-row {
@@ -2364,6 +2407,7 @@
   font-size: 24px;
   letter-spacing: 0.14em;
   line-height: 1.2;
+  color: #ffffff;
 }
 
 .campus-otp-display small {
@@ -2396,7 +2440,7 @@
 
 .campus-stats-strip {
   display: flex;
-  gap: 16px;
+  gap: 10px 16px;
   flex-wrap: wrap;
   padding: 10px 12px;
   border-radius: 12px;
@@ -2496,11 +2540,14 @@
   min-width: 0;
 }
 
+.home-stagger>*:has(.subject-picker.is-open),
+.home-panel>*:has(.subject-picker.is-open),
+.campus-stack>*:has(.subject-picker.is-open),
 .subject-picker.is-open,
 .form-label:has(.subject-picker.is-open),
 .bento-card:has(.subject-picker.is-open) {
   position: relative;
-  z-index: 30;
+  z-index: 42;
 }
 
 .subject-picker-trigger {
@@ -2550,10 +2597,10 @@
 }
 
 .subject-picker-option-icon {
-  width: 32px;
-  height: 32px;
-  margin-top: 2px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2561,7 +2608,7 @@
 }
 
 .subject-picker-option-icon svg {
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .subject-picker-option-icon.tone-blue {
@@ -2678,20 +2725,20 @@
 
 .subject-picker-popover {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 6px);
   left: 0;
   right: 0;
-  z-index: 30;
-  padding: 8px;
-  border-radius: 16px;
+  z-index: 44;
+  padding: 6px;
+  border-radius: 14px;
   background: #ffffff;
   border: 1px solid #dfe6f0;
   box-shadow:
-    0 20px 44px rgba(16, 36, 70, 0.14),
-    0 4px 12px rgba(16, 36, 70, 0.06);
+    0 18px 40px rgba(16, 36, 70, 0.16),
+    0 4px 12px rgba(16, 36, 70, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   animation: pop-in 160ms var(--ease) both;
 }
 
@@ -2747,22 +2794,22 @@
 .subject-picker-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: min(290px, 52vh);
+  gap: 4px;
+  max-height: min(240px, 46vh);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .subject-picker-option {
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 12px;
+  padding: 7px 10px;
+  border-radius: 11px;
   border: 1px solid #e7edf6;
   background: #f8fafd;
   text-align: left;
   display: flex;
-  align-items: flex-start;
-  gap: 11px;
+  align-items: center;
+  gap: 9px;
   transition: background-color 140ms, border-color 140ms, box-shadow 140ms;
 }
 
@@ -2826,21 +2873,30 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
-.subject-picker-option-kicker {
+.subject-picker-title-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.subject-picker-sub-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  min-width: 0;
 }
 
 .subject-picker-option-name {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   color: #111827;
-  line-height: 1.28;
+  line-height: 1.25;
   letter-spacing: -0.01em;
 }
 
@@ -3653,21 +3709,25 @@
 .campus-profile-meta-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
-  font-size: 13px;
-  color: #526077;
-  font-weight: 500;
+  gap: 8px;
 }
 
 .campus-profile-meta-row>span {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e2e0d7;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2f3b4e;
 }
 
 .campus-profile-meta-row svg {
-  color: #075ac8;
-  font-size: 13.5px;
+  color: #1a73e8;
+  font-size: 12.5px;
   flex-shrink: 0;
 }
 
@@ -3921,8 +3981,9 @@
     gap: 8px;
   }
 
-  .faculty-headcount-input {
+  .solo-input.faculty-headcount-input {
     width: 100%;
+    min-width: 0;
   }
 
   .course-progress-row {

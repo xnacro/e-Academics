@@ -124,6 +124,14 @@ public class AttendanceSessionController {
         return null;
     }
 
+    @GetMapping("/{id}/records")
+    public List<AttendanceRecordResponse> sessionRecords(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.getSessionRecords(
+                id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
+    }
+
     @GetMapping("/{id}/sheet")
     public SessionAttendanceSheetResponse sessionSheet(
             @PathVariable Long id,

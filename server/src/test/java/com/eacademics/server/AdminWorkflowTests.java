@@ -522,5 +522,109 @@ class AdminWorkflowTests {
                 .andExpect(jsonPath("$.absentCount").value(1))
                 .andExpect(jsonPath("$.days[0].dayState").value("ABSENT"))
                 .andExpect(jsonPath("$.days[1].dayState").value("PRESENT"));
+
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionDec12.getId() + "/records")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].sessionId").value(sessionDec12.getId()))
+                .andExpect(jsonPath("$[0].status").value("PRESENT"));
+
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionDec12.getId() + "/records")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionDec12.getId() + "/sheet")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.presentCount").value(1));
+
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionDec12.getId() + "/reconciliation")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.presentCount").value(1));
+
+        mockMvc.perform(get("/api/attendance-sessions")
+                        .param("facultyId", String.valueOf(faculty.getId()))
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/attendance-sessions/reports")
+                        .param("facultyClassId", String.valueOf(fc.getId()))
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/attendance-sessions/export")
+                        .param("facultyClassId", String.valueOf(fc.getId()))
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/attendance-sessions/for-student/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/attendance-sessions/student-history/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/attendance-sessions/student-summary/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/faculty-classes")
+                        .param("facultyId", String.valueOf(faculty.getId()))
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/faculty-classes/" + fc.getId() + "/students")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/faculty-classes/for-student/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/students")
+                        .param("departmentId", String.valueOf(dept.getId()))
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/students/by-user/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/departments")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/semesters")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/academic-years/current")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/timetable-slots")
+                        .param("facultyId", String.valueOf(faculty.getId()))
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/timetable-slots/for-student/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/account/campus-context")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/attendance-sessions/99999999/records")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        mockMvc.perform(get("/api/attendance-sessions/18/nonexistent-endpoint")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 }
