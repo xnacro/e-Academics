@@ -567,12 +567,12 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
             </div>
           </div>
 
-          <div className="home-url-bar" aria-label={`e-academics.in/${tab}`}>
+          <div className="home-url-bar" aria-label={`e-academics.com/${tab}`}>
             <span className="home-url-icon" aria-hidden="true">
               <Icon name="search" />
             </span>
             <span className="home-url-text" key={`${tab}-${replayKey}`}>
-              e-academics.in/<span className="home-url-route">{tab}</span>
+              e-academics.com/<span className="home-url-route">{tab}</span>
             </span>
             <button
               type="button"

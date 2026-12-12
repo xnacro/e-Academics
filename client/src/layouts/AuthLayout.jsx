@@ -42,10 +42,10 @@ export function AuthLayout({ mode = 'login', children }) {
   const [showCampusPeek, setShowCampusPeek] = useState(false)
   const isLogin = mode === 'login'
   const addressPath = showCampusPeek
-    ? 'e-academics.in/campuses'
+    ? 'e-academics.com/campuses'
     : mode === 'register'
-      ? 'e-academics.in/register'
-      : 'e-academics.in/login'
+      ? 'e-academics.com/register'
+      : 'e-academics.com/login'
 
   return <main className="auth-stage">
     <div className="os-window" data-mode={mode}>
