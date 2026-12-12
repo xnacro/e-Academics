@@ -32,7 +32,7 @@ export async function parseErrorMessage(response, forbiddenFallback = 'Permissio
   return 'Something went wrong. Please wait a moment or refresh the page and try again.'
 }
 
-export async function apiRequest(path, method, token, body, forbiddenFallback) {
+export async function apiRequest(path, method, token, body, forbiddenFallback, options = {}) {
   const headers = {}
   if (token) headers.Authorization = 'Bearer ' + token
   if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -41,8 +41,10 @@ export async function apiRequest(path, method, token, body, forbiddenFallback) {
     method,
     headers,
     cache: 'no-store',
+    signal: options.signal,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  }).catch(() => {
+  }).catch((err) => {
+    if (err?.name === 'AbortError') throw err
     throw new Error(CONNECTION_WAIT_MESSAGE)
   })
 

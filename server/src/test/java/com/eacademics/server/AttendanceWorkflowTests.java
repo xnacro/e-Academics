@@ -6,10 +6,13 @@ import static org.mockito.Mockito.*;
 
 import com.eacademics.server.dto.AttendanceRecordResponse;
 import com.eacademics.server.dto.AttendanceSessionResponse;
+import com.eacademics.server.dto.ClassAttendanceReportResponse;
 import com.eacademics.server.dto.MarkAttendanceRequest;
 import com.eacademics.server.dto.RegenerateOtpRequest;
 import com.eacademics.server.dto.SessionAttendanceSheetResponse;
 import com.eacademics.server.dto.StartAttendanceSessionRequest;
+import com.eacademics.server.dto.StudentAttendanceCalendarResponse;
+import com.eacademics.server.dto.StudentSubjectAttendanceSummaryResponse;
 import com.eacademics.server.dto.VerifyStudentRequest;
 import com.eacademics.server.entity.AcademicYear;
 import com.eacademics.server.entity.Account;
@@ -602,6 +605,186 @@ class AttendanceWorkflowTests {
         assertNull(closedOnly.getFirst().autoCloseAt());
     }
 
+    @Test
+    void classAttendanceReportAndCsvAggregatePercentagesAndDailyTotals() {
+        Instant fixedNow = Instant.parse("2026-12-13T11:00:00Z");
+        AttendanceSessionService reportService = createCappedService(fixedNow, Duration.ofHours(5));
+
+        FacultyClass fc = buildSampleFacultyClass(10L, 1L, true);
+        UUID facultyUserId = fc.getFaculty().getUser().getId();
+
+        AttendanceSession dec12Morning = buildOpenSession(501L, fc, Instant.parse("2026-12-12T03:30:00Z"));
+        ReflectionTestUtils.setField(dec12Morning, "sessionDate", LocalDate.of(2026, 12, 12));
+        dec12Morning.close(Instant.parse("2026-12-12T04:30:00Z"));
+
+        AttendanceSession dec12Extra = new AttendanceSession(
+                fc,
+                null,
+                LocalDate.of(2026, 12, 12),
+                LocalTime.of(14, 0),
+                LocalTime.of(15, 0),
+                SessionType.EXTRA,
+                "Room 101",
+                "=SUM(A1)",
+                null,
+                "salt:hash",
+                Instant.parse("2026-12-12T08:00:00Z"),
+                24.9225,
+                86.2225,
+                250);
+        ReflectionTestUtils.setField(dec12Extra, "id", 502L);
+        ReflectionTestUtils.setField(dec12Extra, "createdAt", Instant.parse("2026-12-12T08:30:00Z"));
+        dec12Extra.close(Instant.parse("2026-12-12T09:30:00Z"));
+
+        AttendanceSession dec13Session = buildOpenSession(503L, fc, Instant.parse("2026-12-13T04:00:00Z"));
+        ReflectionTestUtils.setField(dec13Session, "sessionDate", LocalDate.of(2026, 12, 13));
+        dec13Session.close(Instant.parse("2026-12-13T05:00:00Z"));
+
+        AttendanceSession dec13Live = buildOpenSession(504L, fc, Instant.parse("2026-12-13T10:30:00Z"));
+        ReflectionTestUtils.setField(dec13Live, "sessionDate", LocalDate.of(2026, 12, 13));
+
+        AttendanceSession dec11Cancelled = buildOpenSession(505L, fc, Instant.parse("2026-12-11T04:00:00Z"));
+        ReflectionTestUtils.setField(dec11Cancelled, "sessionDate", LocalDate.of(2026, 12, 11));
+        dec11Cancelled.cancel(Instant.parse("2026-12-11T04:10:00Z"));
+
+        Student s1 = buildSampleStudentWithIdentity(
+                21L, UUID.randomUUID(), 1L, 1L, "2025-2029", "25CS09", "25151109001", "Aarav Kumar");
+        Student s2 = buildSampleStudentWithIdentity(
+                22L, UUID.randomUUID(), 1L, 1L, "2025-2029", "25CS01", "25151109002", "Neha Kumari");
+
+        AttendanceRecord r1 = AttendanceRecord.createVerifiedSubmission(
+                dec12Morning, s1, AttendanceStatus.PRESENT,
+                24.9225, 86.2225, 10.0, 12.0, true, true, (short) 1, Instant.parse("2026-12-12T03:40:00Z"));
+        AttendanceRecord r2 = AttendanceRecord.createVerifiedSubmission(
+                dec12Extra, s1, AttendanceStatus.PRESENT,
+                24.9225, 86.2225, 10.0, 12.0, true, true, (short) 1, Instant.parse("2026-12-12T08:40:00Z"));
+        AttendanceRecord r3 = AttendanceRecord.createVerifiedSubmission(
+                dec13Session, s1, AttendanceStatus.PRESENT,
+                24.9225, 86.2225, 10.0, 12.0, true, true, (short) 1, Instant.parse("2026-12-13T04:20:00Z"));
+        AttendanceRecord r4 = AttendanceRecord.createVerifiedSubmission(
+                dec12Morning, s2, AttendanceStatus.PRESENT,
+                24.9225, 86.2225, 10.0, 12.0, true, true, (short) 1, Instant.parse("2026-12-12T03:42:00Z"));
+
+        when(facultyClassRepository.findByIdWithDetails(10L)).thenReturn(Optional.of(fc));
+        when(sessionRepository.findByFacultyClassIdWithDetails(10L))
+                .thenReturn(List.of(dec12Morning, dec12Extra, dec13Session, dec13Live, dec11Cancelled));
+        when(recordRepository.findForReportByFacultyClassId(10L)).thenReturn(List.of(r1, r2, r3, r4));
+        when(enrollmentRepository.findByFacultyClassIdWithDetails(10L)).thenReturn(List.of());
+        when(studentRepository.findEligibleRosterForClass(1L, Set.of(1L))).thenReturn(List.of(s1, s2));
+
+        assertThrows(AccessDeniedException.class,
+                () -> reportService.getClassAttendanceReport(10L, UUID.randomUUID(), null, null));
+
+        ClassAttendanceReportResponse report = reportService.getClassAttendanceReport(
+                10L, facultyUserId, null, null);
+        assertEquals(3, report.totalClasses());
+        assertEquals(1, report.liveOpenClasses());
+        assertEquals(2, report.eligibleStudentsCount());
+        assertEquals(66.67, report.averageAttendancePercentage());
+        assertEquals(1, report.belowThresholdCount());
+
+        ClassAttendanceReportResponse.StudentRow row1 = report.students().get(0);
+        ClassAttendanceReportResponse.StudentRow row2 = report.students().get(1);
+        assertEquals("25151109001", row1.registrationNumber());
+        assertEquals(3, row1.attendedCount());
+        assertEquals(0, row1.absentCount());
+        assertEquals(100.0, row1.attendancePercentage());
+        assertFalse(row1.belowThreshold());
+
+        assertEquals("25151109002", row2.registrationNumber());
+        assertEquals(1, row2.attendedCount());
+        assertEquals(2, row2.absentCount());
+        assertEquals(33.33, row2.attendancePercentage());
+        assertTrue(row2.belowThreshold());
+        assertEquals("LIVE", row2.marks().getLast().state());
+
+        assertEquals(2, report.dailySummaries().size());
+        ClassAttendanceReportResponse.DailySummary dec12Summary = report.dailySummaries().get(0);
+        assertEquals(LocalDate.of(2026, 12, 12), dec12Summary.date());
+        assertEquals(2, dec12Summary.totalClasses());
+        assertEquals(3, dec12Summary.totalStudentAttended());
+        assertEquals(1, dec12Summary.totalAbsent());
+        assertEquals(75.0, dec12Summary.presentPercentage());
+
+        ClassAttendanceReportResponse.DailySummary dec13Summary = report.dailySummaries().get(1);
+        assertEquals(LocalDate.of(2026, 12, 13), dec13Summary.date());
+        assertEquals(1, dec13Summary.totalClasses());
+        assertEquals(1, dec13Summary.totalStudentAttended());
+        assertEquals(1, dec13Summary.totalAbsent());
+        assertEquals(50.0, dec13Summary.presentPercentage());
+
+        String csv = reportService.exportClassAttendanceReportCsv(10L, facultyUserId, null, null);
+        assertTrue(csv.startsWith("\uFEFFe-Academics Class Attendance Report"));
+        assertTrue(csv.contains("STUDENT-WISE ATTENDANCE & DATE-WISE REGISTER"));
+        assertTrue(csv.contains("Registration Number,Student Name,Department,Total Classes,Attended,Absent,Pending,Present %"));
+        assertTrue(csv.contains("25151109001,Aarav Kumar,CSE_AI_ML,3,3,0,0,100.00%,P,P,P,Live"));
+        assertTrue(csv.contains("25151109002,Neha Kumari,CSE_AI_ML,3,1,2,0,33.33%,P,A,A,Live"));
+        assertTrue(csv.contains("EACH DAY ABSENT & PRESENT SUMMARY"));
+        assertTrue(csv.contains("2026-12-12,Sat,2,"));
+        assertTrue(csv.contains(",4,3,1,0,75.00%"));
+        assertTrue(csv.contains("TOTAL,,3,,6,4,2,0,66.67%"));
+    }
+
+    @Test
+    void studentCalendarAndSummarySynthesizeMissedClosedSessionsAsAbsent() {
+        Instant fixedNow = Instant.parse("2026-12-13T11:00:00Z");
+        AttendanceSessionService studentService = createCappedService(fixedNow, Duration.ofHours(5));
+
+        FacultyClass fc = buildSampleFacultyClass(10L, 1L, true);
+        UUID studentUserId = UUID.randomUUID();
+        Student student = buildSampleStudentWithIdentity(
+                22L, studentUserId, 1L, 1L, "2025-2029", "25CS02", "25151109002", "Neha Kumari");
+
+        AttendanceSession dec12Morning = buildOpenSession(501L, fc, Instant.parse("2026-12-12T03:30:00Z"));
+        ReflectionTestUtils.setField(dec12Morning, "sessionDate", LocalDate.of(2026, 12, 12));
+        dec12Morning.close(Instant.parse("2026-12-12T04:30:00Z"));
+
+        AttendanceSession dec12Afternoon = buildOpenSession(502L, fc, Instant.parse("2026-12-12T07:30:00Z"));
+        ReflectionTestUtils.setField(dec12Afternoon, "sessionDate", LocalDate.of(2026, 12, 12));
+        dec12Afternoon.close(Instant.parse("2026-12-12T08:30:00Z"));
+
+        AttendanceSession dec13Missed = buildOpenSession(503L, fc, Instant.parse("2026-12-13T04:00:00Z"));
+        ReflectionTestUtils.setField(dec13Missed, "sessionDate", LocalDate.of(2026, 12, 13));
+        dec13Missed.close(Instant.parse("2026-12-13T05:00:00Z"));
+
+        AttendanceRecord dec12Present = AttendanceRecord.createVerifiedSubmission(
+                dec12Morning, student, AttendanceStatus.PRESENT,
+                24.9225, 86.2225, 10.0, 12.0, true, true, (short) 1, Instant.parse("2026-12-12T03:45:00Z"));
+
+        when(studentRepository.findByUserIdWithDetails(studentUserId)).thenReturn(Optional.of(student));
+        when(recordRepository.findByStudentIdWithDetails(22L)).thenReturn(List.of(dec12Present));
+        when(sessionRepository.findEligibleSessionsForStudent(22L, 1L, 1L, "2025-2029"))
+                .thenReturn(List.of(dec13Missed, dec12Afternoon, dec12Morning));
+
+        List<StudentSubjectAttendanceSummaryResponse> summary =
+                studentService.getStudentSubjectSummaries(studentUserId);
+        assertEquals(1, summary.size());
+        assertEquals(3L, summary.getFirst().totalSessionsRecorded());
+        assertEquals(1L, summary.getFirst().presentCount());
+        assertEquals(2L, summary.getFirst().absentCount());
+        assertEquals(33.33, summary.getFirst().attendancePercentage());
+
+        StudentAttendanceCalendarResponse calendar = studentService.getStudentAttendanceCalendar(
+                studentUserId, 10L, null, null);
+        assertEquals(3, calendar.totalClasses());
+        assertEquals(1, calendar.attendedCount());
+        assertEquals(2, calendar.absentCount());
+        assertEquals(33.33, calendar.attendancePercentage());
+        assertEquals(2, calendar.days().size());
+
+        StudentAttendanceCalendarResponse.DayEntry dec12 = calendar.days().get(0);
+        assertEquals(LocalDate.of(2026, 12, 12), dec12.date());
+        assertEquals("PARTIAL", dec12.dayState());
+        assertEquals(1, dec12.presentCount());
+        assertEquals(1, dec12.absentCount());
+
+        StudentAttendanceCalendarResponse.DayEntry dec13 = calendar.days().get(1);
+        assertEquals(LocalDate.of(2026, 12, 13), dec13.date());
+        assertEquals("ABSENT", dec13.dayState());
+        assertEquals(0, dec13.presentCount());
+        assertEquals(1, dec13.absentCount());
+    }
+
     private FacultyClass buildSampleFacultyClass(Long classId, Long deptId, boolean openToDepartments) {
         Account facultyUser = mock(Account.class);
         lenient().when(facultyUser.getId()).thenReturn(UUID.randomUUID());
@@ -672,6 +855,24 @@ class AttendanceWorkflowTests {
         lenient().when(student.getBatchLabel()).thenReturn(batchLabel);
         lenient().when(student.getVerificationStatus()).thenReturn(verificationStatus);
         lenient().when(student.isActive()).thenReturn(true);
+        return student;
+    }
+
+    private Student buildSampleStudentWithIdentity(
+            Long studentId,
+            UUID userId,
+            Long deptId,
+            Long semesterId,
+            String batchLabel,
+            String rollNumber,
+            String registrationNumber,
+            String displayName) {
+        Student student = buildSampleStudent(
+                studentId, userId, deptId, semesterId, batchLabel, StudentVerificationStatus.VERIFIED);
+        lenient().when(student.getRollNumber()).thenReturn(rollNumber);
+        lenient().when(student.getRegistrationNumber()).thenReturn(registrationNumber);
+        lenient().when(student.getUser().getDisplayName()).thenReturn(displayName);
+        lenient().when(student.getDepartment().getName()).thenReturn("CSE (AI & ML)");
         return student;
     }
 }

@@ -1,17 +1,24 @@
 package com.eacademics.server.controllers;
 
 import com.eacademics.server.config.SecurityConfig;
+import com.eacademics.server.dto.ClassAttendanceReportResponse;
 import com.eacademics.server.dto.ClassEnrollmentResponse;
 import com.eacademics.server.dto.CreateFacultyClassRequest;
 import com.eacademics.server.dto.FacultyClassResponse;
 import com.eacademics.server.dto.FacultyClassStatusRequest;
 import com.eacademics.server.dto.JoinClassRequest;
 import com.eacademics.server.dto.UpdateFacultyClassRequest;
+import com.eacademics.server.services.AttendanceSessionService;
 import com.eacademics.server.services.FacultyClassService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -29,10 +36,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/faculty-classes")
 public class FacultyClassController {
 
-    private final FacultyClassService facultyClassService;
+    private static final MediaType TEXT_CSV_UTF8 = MediaType.parseMediaType("text/csv; charset=UTF-8");
 
-    public FacultyClassController(FacultyClassService facultyClassService) {
+    private final FacultyClassService facultyClassService;
+    private final AttendanceSessionService attendanceSessionService;
+
+    public FacultyClassController(
+            FacultyClassService facultyClassService,
+            AttendanceSessionService attendanceSessionService) {
         this.facultyClassService = facultyClassService;
+        this.attendanceSessionService = attendanceSessionService;
     }
 
     @PostMapping
@@ -89,5 +102,30 @@ public class FacultyClassController {
     @GetMapping("/{id}/students")
     public List<ClassEnrollmentResponse> enrolledStudents(@PathVariable Long id) {
         return facultyClassService.getEnrolledStudents(id);
+    }
+
+    @GetMapping("/{id}/attendance-report")
+    public ClassAttendanceReportResponse attendanceReport(
+            @PathVariable Long id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.getClassAttendanceReport(
+                id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt), fromDate, toDate);
+    }
+
+    @GetMapping("/{id}/attendance-report/export")
+    public ResponseEntity<byte[]> exportAttendanceReportCsv(
+            @PathVariable Long id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal Jwt jwt) {
+        String csv = attendanceSessionService.exportClassAttendanceReportCsv(
+                id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt), fromDate, toDate);
+        String filename = "class-" + id + "-attendance-report.csv";
+        return ResponseEntity.ok()
+                .contentType(TEXT_CSV_UTF8)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .body(csv.getBytes(StandardCharsets.UTF_8));
     }
 }

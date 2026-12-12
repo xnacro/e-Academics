@@ -119,10 +119,14 @@ export function StudentEnrollmentCard({
         {notice && <p className="dash-banner success" style={{ marginTop: 12 }}>{notice}</p>}
 
         {locked ? (
-          <p className="campus-inline-note ok" style={{ marginTop: 12 }}>
+          <p
+            className="campus-inline-note ok"
+            style={{ marginTop: 12 }}
+            title="Verified student details are permanently locked"
+          >
             <Icon name="lock" />
             <span>
-              Verified{student.verifiedByName ? ` by ${student.verifiedByName}` : ''} · Roll, Reg No, Branch &amp; Session locked
+              Verified{student.verifiedByName ? ` · ${student.verifiedByName}` : ''} · Locked
             </span>
           </p>
         ) : (

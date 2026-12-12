@@ -3,13 +3,16 @@ package com.eacademics.server.services;
 import com.eacademics.server.dto.AttendanceReconciliationResponse;
 import com.eacademics.server.dto.AttendanceRecordResponse;
 import com.eacademics.server.dto.AttendanceSessionResponse;
+import com.eacademics.server.dto.ClassAttendanceReportResponse;
 import com.eacademics.server.dto.CloseAttendanceSessionRequest;
+import com.eacademics.server.dto.FacultyClassResponse;
 import com.eacademics.server.dto.MarkAttendanceRequest;
 import com.eacademics.server.dto.OverrideAttendanceRequest;
 import com.eacademics.server.dto.RecordHeadcountRequest;
 import com.eacademics.server.dto.RegenerateOtpRequest;
 import com.eacademics.server.dto.SessionAttendanceSheetResponse;
 import com.eacademics.server.dto.StartAttendanceSessionRequest;
+import com.eacademics.server.dto.StudentAttendanceCalendarResponse;
 import com.eacademics.server.dto.StudentSubjectAttendanceSummaryResponse;
 import com.eacademics.server.entity.Account;
 import com.eacademics.server.entity.AttendanceRecord;
@@ -43,12 +46,15 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -578,34 +584,8 @@ public class AttendanceSessionService {
 
         List<AttendanceRecord> records = recordRepository.findBySessionIdWithDetails(sessionId);
         Map<Long, AttendanceRecord> recordByStudentId = new LinkedHashMap<>();
-        Map<Long, Student> rosterByStudentId = new LinkedHashMap<>();
-
         for (AttendanceRecord record : records) {
-            Student student = record.getStudent();
-            recordByStudentId.put(student.getId(), record);
-            rosterByStudentId.putIfAbsent(student.getId(), student);
-        }
-
-        for (ClassEnrollment enrollment : enrollmentRepository.findByFacultyClassIdWithDetails(fc.getId())) {
-            Student student = enrollment.getStudent();
-            if (student.isActive()) {
-                rosterByStudentId.putIfAbsent(student.getId(), student);
-            }
-        }
-
-        if (fc.isOpenToDepartments()) {
-            Set<Long> allowedDeptIds = fc.getAllowedDepartments().stream()
-                    .map(Department::getId)
-                    .collect(Collectors.toSet());
-            if (!allowedDeptIds.isEmpty()) {
-                String classBatch = fc.getBatchLabel();
-                for (Student student : studentRepository.findEligibleRosterForClass(
-                        fc.getSemester().getId(), allowedDeptIds)) {
-                    if (classBatch == null || classBatch.equals(student.getBatchLabel())) {
-                        rosterByStudentId.putIfAbsent(student.getId(), student);
-                    }
-                }
-            }
+            recordByStudentId.put(record.getStudent().getId(), record);
         }
 
         List<SessionAttendanceSheetResponse.StudentEntry> presentStudents = new ArrayList<>();
@@ -615,9 +595,7 @@ public class AttendanceSessionService {
         long absentCount = 0;
         long notMarkedCount = 0;
 
-        List<Student> orderedRoster = rosterByStudentId.values().stream()
-                .sorted(Comparator.comparing(Student::getRollNumber, String.CASE_INSENSITIVE_ORDER))
-                .toList();
+        List<Student> orderedRoster = resolveClassRoster(fc, records);
 
         for (Student student : orderedRoster) {
             AttendanceRecord record = recordByStudentId.get(student.getId());
@@ -738,32 +716,50 @@ public class AttendanceSessionService {
         return "Attendance session auto-closed after exceeding the " + limitLabel + " open limit";
     }
 
+    @Transactional
     public List<AttendanceRecordResponse> getStudentHistory(UUID studentUserId) {
         Student student = findActiveStudentByUserId(studentUserId);
-        return recordRepository.findByStudentIdWithDetails(student.getId()).stream()
-                .map(AttendanceRecordResponse::from)
+        List<StudentTimelineEntry> entries = loadMergedStudentTimeline(student);
+        return entries.stream()
+                .filter(entry -> entry.record() != null || entry.session().getStatus() == AttendanceSessionStatus.CLOSED)
+                .map(entry -> entry.record() != null
+                        ? AttendanceRecordResponse.from(entry.record())
+                        : AttendanceRecordResponse.missedClosedSession(entry.session(), student))
                 .toList();
     }
 
+    @Transactional
     public List<StudentSubjectAttendanceSummaryResponse> getStudentSubjectSummaries(UUID studentUserId) {
         Student student = findActiveStudentByUserId(studentUserId);
-        List<AttendanceRecord> records = recordRepository.findByStudentIdWithDetails(student.getId());
+        List<StudentTimelineEntry> entries = loadMergedStudentTimeline(student);
 
-        Map<Long, List<AttendanceRecord>> byClass = records.stream()
-                .filter(r -> r.getSession().getStatus() != AttendanceSessionStatus.CANCELLED)
+        Map<Long, List<StudentTimelineEntry>> byClass = entries.stream()
+                .filter(entry -> entry.record() != null || entry.session().getStatus() == AttendanceSessionStatus.CLOSED)
                 .collect(Collectors.groupingBy(
-                        r -> r.getSession().getFacultyClass().getId(),
+                        entry -> entry.session().getFacultyClass().getId(),
                         LinkedHashMap::new,
                         Collectors.toList()));
 
         return byClass.values().stream()
-                .map(classRecords -> {
-                    FacultyClass fc = classRecords.getFirst().getSession().getFacultyClass();
-                    long present = countStatus(classRecords, AttendanceStatus.PRESENT);
-                    long pending = countStatus(classRecords, AttendanceStatus.PENDING_VERIFICATION);
-                    long manual = countStatus(classRecords, AttendanceStatus.MANUAL_OVERRIDE);
-                    long absent = countStatus(classRecords, AttendanceStatus.ABSENT);
-                    long total = classRecords.size();
+                .map(classEntries -> {
+                    FacultyClass fc = classEntries.getFirst().session().getFacultyClass();
+                    long present = 0;
+                    long pending = 0;
+                    long manual = 0;
+                    long absent = 0;
+                    for (StudentTimelineEntry entry : classEntries) {
+                        String state = entry.state();
+                        if ("PRESENT".equals(state)) {
+                            present++;
+                        } else if ("MANUAL_OVERRIDE".equals(state)) {
+                            manual++;
+                        } else if ("PENDING_VERIFICATION".equals(state)) {
+                            pending++;
+                        } else if ("ABSENT".equals(state)) {
+                            absent++;
+                        }
+                    }
+                    long total = present + manual + pending + absent;
                     double pct = total == 0 ? 0.0 : roundTwoDecimals(((present + manual) * 100.0) / total);
 
                     return new StudentSubjectAttendanceSummaryResponse(
@@ -780,6 +776,438 @@ public class AttendanceSessionService {
                 })
                 .sorted(Comparator.comparing(StudentSubjectAttendanceSummaryResponse::subjectName))
                 .toList();
+    }
+
+    @Transactional
+    public StudentAttendanceCalendarResponse getStudentAttendanceCalendar(
+            UUID studentUserId,
+            Long facultyClassId,
+            LocalDate fromDate,
+            LocalDate toDate) {
+        validateDateRange(fromDate, toDate);
+        Student student = findActiveStudentByUserId(studentUserId);
+        List<StudentTimelineEntry> allEntries = loadMergedStudentTimeline(student);
+
+        Map<Long, StudentAttendanceCalendarResponse.SubjectFilterOption> subjectOptions = new LinkedHashMap<>();
+        for (StudentTimelineEntry entry : allEntries) {
+            FacultyClass fc = entry.session().getFacultyClass();
+            subjectOptions.putIfAbsent(
+                    fc.getId(),
+                    new StudentAttendanceCalendarResponse.SubjectFilterOption(
+                            fc.getId(), fc.getSubjectName(), fc.getSubjectCode(), fc.getSubjectType()));
+        }
+
+        List<StudentTimelineEntry> filtered = allEntries.stream()
+                .filter(entry -> facultyClassId == null
+                        || entry.session().getFacultyClass().getId().equals(facultyClassId))
+                .filter(entry -> fromDate == null || !entry.session().getSessionDate().isBefore(fromDate))
+                .filter(entry -> toDate == null || !entry.session().getSessionDate().isAfter(toDate))
+                .toList();
+
+        int totalClasses = 0;
+        int attendedCount = 0;
+        int pendingCount = 0;
+        int absentCount = 0;
+
+        Map<LocalDate, List<StudentTimelineEntry>> byDate = new LinkedHashMap<>();
+        for (StudentTimelineEntry entry : filtered) {
+            String state = entry.state();
+            if (!"LIVE".equals(state)) {
+                totalClasses++;
+                if ("PRESENT".equals(state) || "MANUAL_OVERRIDE".equals(state)) {
+                    attendedCount++;
+                } else if ("PENDING_VERIFICATION".equals(state)) {
+                    pendingCount++;
+                } else if ("ABSENT".equals(state)) {
+                    absentCount++;
+                }
+            }
+            byDate.computeIfAbsent(entry.session().getSessionDate(), ignored -> new ArrayList<>()).add(entry);
+        }
+
+        List<StudentAttendanceCalendarResponse.DayEntry> days = byDate.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(bucket -> toStudentDayEntry(bucket.getKey(), bucket.getValue()))
+                .toList();
+
+        double pct = totalClasses == 0 ? 0.0 : roundTwoDecimals((attendedCount * 100.0) / totalClasses);
+        List<StudentAttendanceCalendarResponse.SubjectFilterOption> sortedSubjects = subjectOptions.values().stream()
+                .sorted(Comparator.comparing(StudentAttendanceCalendarResponse.SubjectFilterOption::subjectName))
+                .toList();
+
+        return new StudentAttendanceCalendarResponse(
+                studentUserId,
+                facultyClassId,
+                fromDate,
+                toDate,
+                totalClasses,
+                attendedCount,
+                pendingCount,
+                absentCount,
+                pct,
+                sortedSubjects,
+                days);
+    }
+
+    @Transactional
+    public ClassAttendanceReportResponse getClassAttendanceReport(
+            Long facultyClassId,
+            UUID requesterUserId,
+            LocalDate fromDate,
+            LocalDate toDate) {
+        validateDateRange(fromDate, toDate);
+        FacultyClass fc = loadClassWithOwnerCheck(facultyClassId, requesterUserId);
+
+        List<AttendanceSession> allClassSessions = sessionRepository.findByFacultyClassIdWithDetails(facultyClassId);
+        expireStaleSessions(allClassSessions, clock.instant());
+
+        List<AttendanceSession> sessionsInRange = allClassSessions.stream()
+                .filter(s -> s.getStatus() != AttendanceSessionStatus.CANCELLED)
+                .filter(s -> fromDate == null || !s.getSessionDate().isBefore(fromDate))
+                .filter(s -> toDate == null || !s.getSessionDate().isAfter(toDate))
+                .sorted(Comparator
+                        .comparing(AttendanceSession::getSessionDate)
+                        .thenComparing(AttendanceSession::getScheduledStart)
+                        .thenComparing(AttendanceSession::getId))
+                .toList();
+
+        List<AttendanceRecord> allClassRecords = recordRepository.findForReportByFacultyClassId(facultyClassId);
+        List<Student> roster = resolveClassRoster(fc, allClassRecords).stream()
+                .sorted(AttendanceSessionService::compareStudentsByRegistration)
+                .toList();
+
+        Map<Long, Map<Long, AttendanceRecord>> recordsBySessionAndStudent = new LinkedHashMap<>();
+        for (AttendanceRecord r : allClassRecords) {
+            recordsBySessionAndStudent
+                    .computeIfAbsent(r.getSession().getId(), ignored -> new LinkedHashMap<>())
+                    .put(r.getStudent().getId(), r);
+        }
+
+        List<ClassAttendanceReportResponse.SessionColumn> sessionColumns = new ArrayList<>();
+        int closedCount = 0;
+        int openCount = 0;
+        for (AttendanceSession session : sessionsInRange) {
+            if (session.getStatus() == AttendanceSessionStatus.OPEN) {
+                openCount++;
+            } else if (session.getStatus() == AttendanceSessionStatus.CLOSED) {
+                closedCount++;
+            }
+            Map<Long, AttendanceRecord> byStudent = recordsBySessionAndStudent.getOrDefault(session.getId(), Map.of());
+            int attended = 0;
+            int pending = 0;
+            int absent = 0;
+            for (Student student : roster) {
+                String state = resolveSessionStudentState(session, byStudent.get(student.getId()));
+                if ("PRESENT".equals(state) || "MANUAL_OVERRIDE".equals(state)) {
+                    attended++;
+                } else if ("PENDING_VERIFICATION".equals(state)) {
+                    pending++;
+                } else if ("ABSENT".equals(state)) {
+                    absent++;
+                }
+            }
+            int rosterSize = roster.size();
+            double sessionPct = rosterSize == 0 ? 0.0 : roundTwoDecimals((attended * 100.0) / rosterSize);
+            sessionColumns.add(new ClassAttendanceReportResponse.SessionColumn(
+                    session.getId(),
+                    session.getSessionDate(),
+                    session.getScheduledStart(),
+                    session.getScheduledEnd(),
+                    session.getSessionType(),
+                    session.getRoomLabel(),
+                    session.getTopicCovered(),
+                    session.getStatus(),
+                    rosterSize,
+                    attended,
+                    pending,
+                    absent,
+                    sessionPct));
+        }
+
+        Map<LocalDate, List<ClassAttendanceReportResponse.SessionColumn>> closedColumnsByDate = new LinkedHashMap<>();
+        for (ClassAttendanceReportResponse.SessionColumn col : sessionColumns) {
+            if (col.status() == AttendanceSessionStatus.CLOSED) {
+                closedColumnsByDate.computeIfAbsent(col.sessionDate(), ignored -> new ArrayList<>()).add(col);
+            }
+        }
+
+        List<ClassAttendanceReportResponse.DailySummary> dailySummaries = new ArrayList<>();
+        for (Map.Entry<LocalDate, List<ClassAttendanceReportResponse.SessionColumn>> entry : closedColumnsByDate.entrySet()) {
+            List<ClassAttendanceReportResponse.SessionColumn> dayCols = entry.getValue();
+            int daySlots = dayCols.stream().mapToInt(ClassAttendanceReportResponse.SessionColumn::totalStudents).sum();
+            int dayAttended = dayCols.stream().mapToInt(ClassAttendanceReportResponse.SessionColumn::attendedCount).sum();
+            int dayAbsent = dayCols.stream().mapToInt(ClassAttendanceReportResponse.SessionColumn::absentCount).sum();
+            int dayPending = dayCols.stream().mapToInt(ClassAttendanceReportResponse.SessionColumn::pendingCount).sum();
+            double dayPct = daySlots == 0 ? 0.0 : roundTwoDecimals((dayAttended * 100.0) / daySlots);
+            dailySummaries.add(new ClassAttendanceReportResponse.DailySummary(
+                    entry.getKey(),
+                    dayCols.size(),
+                    daySlots,
+                    dayAttended,
+                    dayAbsent,
+                    dayPending,
+                    dayPct,
+                    dayCols));
+        }
+
+        List<ClassAttendanceReportResponse.StudentRow> studentRows = new ArrayList<>();
+        long aggregateConductedSlots = 0;
+        long aggregateAttended = 0;
+        int belowThresholdCount = 0;
+
+        for (Student student : roster) {
+            int studentTotalClasses = 0;
+            int attended = 0;
+            int present = 0;
+            int manual = 0;
+            int pending = 0;
+            int absent = 0;
+            List<ClassAttendanceReportResponse.StudentMark> marks = new ArrayList<>();
+
+            for (AttendanceSession session : sessionsInRange) {
+                AttendanceRecord rec = recordsBySessionAndStudent
+                        .getOrDefault(session.getId(), Map.of())
+                        .get(student.getId());
+                String state = resolveSessionStudentState(session, rec);
+                if (!"LIVE".equals(state)) {
+                    studentTotalClasses++;
+                    if ("PRESENT".equals(state)) {
+                        present++;
+                        attended++;
+                    } else if ("MANUAL_OVERRIDE".equals(state)) {
+                        manual++;
+                        attended++;
+                    } else if ("PENDING_VERIFICATION".equals(state)) {
+                        pending++;
+                    } else if ("ABSENT".equals(state)) {
+                        absent++;
+                    }
+                }
+                marks.add(new ClassAttendanceReportResponse.StudentMark(
+                        session.getId(),
+                        session.getSessionDate(),
+                        session.getScheduledStart(),
+                        session.getScheduledEnd(),
+                        session.getSessionType(),
+                        session.getRoomLabel(),
+                        session.getTopicCovered(),
+                        session.getStatus(),
+                        state,
+                        rec != null,
+                        rec != null ? rec.getMarkedAt() : null,
+                        rec != null ? rec.getOverrideReason() : null));
+            }
+
+            aggregateConductedSlots += studentTotalClasses;
+            aggregateAttended += attended;
+            double studentPct = studentTotalClasses == 0
+                    ? 0.0
+                    : roundTwoDecimals((attended * 100.0) / studentTotalClasses);
+            boolean below75 = studentTotalClasses > 0 && studentPct < 75.0;
+            if (below75) {
+                belowThresholdCount++;
+            }
+
+            studentRows.add(new ClassAttendanceReportResponse.StudentRow(
+                    student.getId(),
+                    student.getUser().getId(),
+                    student.getUser().getDisplayName(),
+                    student.getRollNumber(),
+                    student.getRegistrationNumber(),
+                    student.getDepartment().getCode(),
+                    student.getDepartment().getName(),
+                    student.getBatchLabel(),
+                    student.getVerificationStatus(),
+                    studentTotalClasses,
+                    attended,
+                    present,
+                    manual,
+                    pending,
+                    absent,
+                    studentPct,
+                    below75,
+                    marks));
+        }
+
+        double averagePct = aggregateConductedSlots == 0
+                ? 0.0
+                : roundTwoDecimals((aggregateAttended * 100.0) / aggregateConductedSlots);
+
+        return new ClassAttendanceReportResponse(
+                FacultyClassResponse.from(fc),
+                fromDate,
+                toDate,
+                closedCount,
+                openCount,
+                roster.size(),
+                averagePct,
+                belowThresholdCount,
+                sessionColumns,
+                dailySummaries,
+                studentRows);
+    }
+
+    @Transactional
+    public String exportClassAttendanceReportCsv(
+            Long facultyClassId,
+            UUID requesterUserId,
+            LocalDate fromDate,
+            LocalDate toDate) {
+        ClassAttendanceReportResponse report = getClassAttendanceReport(
+                facultyClassId, requesterUserId, fromDate, toDate);
+        FacultyClassResponse fc = report.facultyClass();
+        String branches = fc.allowedDepartments().stream()
+                .map(d -> d.name() != null ? d.name() : d.code())
+                .collect(Collectors.joining(", "));
+        String subjectTitle = fc.subjectCode() != null && !fc.subjectCode().isBlank()
+                ? fc.subjectName() + " (" + fc.subjectCode() + ")"
+                : fc.subjectName();
+        String dateRangeLabel = (fromDate != null || toDate != null)
+                ? (fromDate != null ? fromDate.toString() : "Start") + " to " + (toDate != null ? toDate.toString() : "Today")
+                : "All Dates";
+
+        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm");
+        StringBuilder csv = new StringBuilder();
+        csv.append('\uFEFF');
+
+        csv.append(String.join(",",
+                csvCell("e-Academics Class Attendance Report"))).append("\r\n");
+        csv.append(String.join(",",
+                csvCell("Subject"), csvCell(subjectTitle),
+                csvCell("Type"), csvCell(fc.subjectType()),
+                csvCell("Semester"), csvCell(fc.semesterName()),
+                csvCell("Batch"), csvCell(fc.batchLabel() != null ? fc.batchLabel() : "All Batches"),
+                csvCell("Target Branches"), csvCell(branches),
+                csvCell("Faculty"), csvCell(fc.facultyDisplayName()))).append("\r\n");
+        csv.append(String.join(",",
+                csvCell("Date Range"), csvCell(dateRangeLabel),
+                csvCell("Total Classes Conducted"), csvCell(report.totalClasses()),
+                csvCell("Eligible Students"), csvCell(report.eligibleStudentsCount()),
+                csvCell("Overall Present %"), csvCell(formatPercentCell(report.averageAttendancePercentage())),
+                csvCell("Students Below 75%"), csvCell(report.belowThresholdCount()))).append("\r\n");
+        csv.append("\r\n");
+
+        csv.append(csvCell("STUDENT-WISE ATTENDANCE & DATE-WISE REGISTER")).append("\r\n");
+        List<String> studentHeader = new ArrayList<>(List.of(
+                "Registration Number",
+                "Student Name",
+                "Department",
+                "Total Classes",
+                "Attended",
+                "Absent",
+                "Pending",
+                "Present %"));
+        for (ClassAttendanceReportResponse.SessionColumn col : report.sessions()) {
+            String modeShort = col.sessionType() == SessionType.REGULAR ? "Regular" : "Extra";
+            studentHeader.add(csvCell(col.sessionDate() + " " + col.scheduledStart().format(timeFmt) + " (" + modeShort + ")"));
+        }
+        csv.append(String.join(",", studentHeader)).append("\r\n");
+
+        long totalStudentSlots = 0;
+        long totalStudentAttended = 0;
+        long totalStudentAbsent = 0;
+        long totalStudentPending = 0;
+
+        for (ClassAttendanceReportResponse.StudentRow row : report.students()) {
+            totalStudentSlots += row.totalClasses();
+            totalStudentAttended += row.attendedCount();
+            totalStudentAbsent += row.absentCount();
+            totalStudentPending += row.pendingVerificationCount();
+
+            List<String> cells = new ArrayList<>();
+            cells.add(csvCell(row.registrationNumber()));
+            cells.add(csvCell(row.displayName()));
+            cells.add(csvCell(row.departmentCode()));
+            cells.add(csvCell(row.totalClasses()));
+            cells.add(csvCell(row.attendedCount()));
+            cells.add(csvCell(row.absentCount()));
+            cells.add(csvCell(row.pendingVerificationCount()));
+            cells.add(csvCell(formatPercentCell(row.attendancePercentage())));
+            for (ClassAttendanceReportResponse.StudentMark mark : row.marks()) {
+                cells.add(csvCell(formatCsvMarkState(mark.state())));
+            }
+            csv.append(String.join(",", cells)).append("\r\n");
+        }
+
+        double aggregatePct = totalStudentSlots == 0
+                ? 0.0
+                : roundTwoDecimals((totalStudentAttended * 100.0) / totalStudentSlots);
+
+        List<String> totalAttendedRow = new ArrayList<>(List.of(
+                csvCell("TOTAL ATTENDED"), "", csvCell(report.eligibleStudentsCount() + " Students"),
+                csvCell(totalStudentSlots), csvCell(totalStudentAttended),
+                csvCell(totalStudentAbsent), csvCell(totalStudentPending),
+                csvCell(formatPercentCell(aggregatePct))));
+        List<String> totalAbsentRow = new ArrayList<>(List.of(
+                csvCell("TOTAL ABSENT"), "", "", "", "", csvCell(totalStudentAbsent), "", ""));
+        List<String> totalPctRow = new ArrayList<>(List.of(
+                csvCell("SESSION PRESENT %"), "", "", "", "", "", "", csvCell(formatPercentCell(aggregatePct))));
+
+        for (ClassAttendanceReportResponse.SessionColumn col : report.sessions()) {
+            totalAttendedRow.add(csvCell(col.attendedCount() + "/" + col.totalStudents()));
+            totalAbsentRow.add(csvCell(col.absentCount()));
+            totalPctRow.add(csvCell(formatPercentCell(col.presentPercentage())));
+        }
+        csv.append(String.join(",", totalAttendedRow)).append("\r\n");
+        csv.append(String.join(",", totalAbsentRow)).append("\r\n");
+        csv.append(String.join(",", totalPctRow)).append("\r\n");
+        csv.append("\r\n");
+
+        csv.append(csvCell("EACH DAY ABSENT & PRESENT SUMMARY")).append("\r\n");
+        csv.append(String.join(",",
+                "Date",
+                "Day",
+                "Total Classes",
+                "Class Sessions",
+                "Eligible Students",
+                "Total Student Attended",
+                "Total Absent",
+                "Pending Verification",
+                "Total Present %")).append("\r\n");
+
+        long dailySlotsSum = 0;
+        long dailyAttendedSum = 0;
+        long dailyAbsentSum = 0;
+        long dailyPendingSum = 0;
+        for (ClassAttendanceReportResponse.DailySummary day : report.dailySummaries()) {
+            dailySlotsSum += day.totalRosterSlots();
+            dailyAttendedSum += day.totalStudentAttended();
+            dailyAbsentSum += day.totalAbsent();
+            dailyPendingSum += day.pendingVerificationCount();
+
+            String sessionBriefs = day.sessions().stream()
+                    .map(s -> s.scheduledStart().format(timeFmt) + "-" + s.scheduledEnd().format(timeFmt)
+                            + " (" + (s.sessionType() == SessionType.REGULAR ? "Regular" : "Extra") + ")")
+                    .collect(Collectors.joining("; "));
+            String dayOfWeek = day.date().getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
+
+            csv.append(String.join(",",
+                    csvCell(day.date()),
+                    csvCell(dayOfWeek),
+                    csvCell(day.totalClasses()),
+                    csvCell(sessionBriefs),
+                    csvCell(day.totalRosterSlots()),
+                    csvCell(day.totalStudentAttended()),
+                    csvCell(day.totalAbsent()),
+                    csvCell(day.pendingVerificationCount()),
+                    csvCell(formatPercentCell(day.presentPercentage())))).append("\r\n");
+        }
+
+        double dailyOverallPct = dailySlotsSum == 0
+                ? 0.0
+                : roundTwoDecimals((dailyAttendedSum * 100.0) / dailySlotsSum);
+        csv.append(String.join(",",
+                csvCell("TOTAL"),
+                "",
+                csvCell(report.totalClasses()),
+                "",
+                csvCell(dailySlotsSum),
+                csvCell(dailyAttendedSum),
+                csvCell(dailyAbsentSum),
+                csvCell(dailyPendingSum),
+                csvCell(formatPercentCell(dailyOverallPct)))).append("\r\n");
+
+        return csv.toString();
     }
 
     public List<AttendanceRecordResponse> getReportRows(
@@ -1091,6 +1519,276 @@ public class AttendanceSessionService {
                 + Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2.0) * Math.sin(deltaLambda / 2.0);
         double c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
         return EARTH_RADIUS_METERS * c;
+    }
+
+    private List<StudentTimelineEntry> loadMergedStudentTimeline(Student student) {
+        List<AttendanceRecord> existingRecords = recordRepository.findByStudentIdWithDetails(student.getId());
+        Map<Long, AttendanceRecord> recordBySessionId = new LinkedHashMap<>();
+        Map<Long, AttendanceSession> sessionsById = new LinkedHashMap<>();
+
+        for (AttendanceRecord r : existingRecords) {
+            AttendanceSession s = r.getSession();
+            if (s.getStatus() == AttendanceSessionStatus.CANCELLED) {
+                continue;
+            }
+            recordBySessionId.put(s.getId(), r);
+            sessionsById.putIfAbsent(s.getId(), s);
+        }
+
+        if (student.getVerificationStatus() != StudentVerificationStatus.REJECTED) {
+            List<AttendanceSession> eligibleSessions = sessionRepository.findEligibleSessionsForStudent(
+                    student.getId(),
+                    student.getDepartment().getId(),
+                    student.getSemester().getId(),
+                    student.getBatchLabel());
+            for (AttendanceSession s : eligibleSessions) {
+                if (s.getStatus() != AttendanceSessionStatus.CANCELLED) {
+                    sessionsById.putIfAbsent(s.getId(), s);
+                }
+            }
+        }
+
+        List<AttendanceSession> allSessions = new ArrayList<>(sessionsById.values());
+        expireStaleSessions(allSessions, clock.instant());
+
+        return allSessions.stream()
+                .filter(s -> s.getStatus() != AttendanceSessionStatus.CANCELLED)
+                .sorted(Comparator
+                        .comparing(AttendanceSession::getSessionDate).reversed()
+                        .thenComparing(AttendanceSession::getScheduledStart, Comparator.reverseOrder())
+                        .thenComparing(AttendanceSession::getId, Comparator.reverseOrder()))
+                .map(s -> {
+                    AttendanceRecord rec = recordBySessionId.get(s.getId());
+                    String state = resolveSessionStudentState(s, rec);
+                    return new StudentTimelineEntry(s, rec, state);
+                })
+                .toList();
+    }
+
+    private static StudentAttendanceCalendarResponse.DayEntry toStudentDayEntry(
+            LocalDate date,
+            List<StudentTimelineEntry> entries) {
+        int presentCount = 0;
+        int pendingCount = 0;
+        int absentCount = 0;
+        int liveCount = 0;
+        List<StudentAttendanceCalendarResponse.SessionItem> items = new ArrayList<>();
+
+        List<StudentTimelineEntry> ordered = entries.stream()
+                .sorted(Comparator
+                        .comparing((StudentTimelineEntry e) -> e.session().getScheduledStart())
+                        .thenComparing(e -> e.session().getId()))
+                .toList();
+
+        for (StudentTimelineEntry entry : ordered) {
+            String state = entry.state();
+            if ("PRESENT".equals(state) || "MANUAL_OVERRIDE".equals(state)) {
+                presentCount++;
+            } else if ("PENDING_VERIFICATION".equals(state)) {
+                pendingCount++;
+            } else if ("ABSENT".equals(state)) {
+                absentCount++;
+            } else if ("LIVE".equals(state)) {
+                liveCount++;
+            }
+
+            AttendanceSession s = entry.session();
+            FacultyClass fc = s.getFacultyClass();
+            AttendanceRecord rec = entry.record();
+            items.add(new StudentAttendanceCalendarResponse.SessionItem(
+                    s.getId(),
+                    fc.getId(),
+                    fc.getSubjectName(),
+                    fc.getSubjectCode(),
+                    fc.getSubjectType(),
+                    s.getSessionDate(),
+                    s.getScheduledStart(),
+                    s.getScheduledEnd(),
+                    s.getSessionType(),
+                    s.getRoomLabel(),
+                    s.getTopicCovered(),
+                    s.getStatus(),
+                    state,
+                    rec != null,
+                    rec != null ? rec.getMarkedAt() : null));
+        }
+
+        int finalized = presentCount + pendingCount + absentCount;
+        String dayState;
+        if (finalized == 0) {
+            dayState = liveCount > 0 ? "LIVE" : "NONE";
+        } else if (presentCount == finalized) {
+            dayState = "PRESENT";
+        } else if (absentCount == finalized) {
+            dayState = "ABSENT";
+        } else {
+            dayState = "PARTIAL";
+        }
+
+        return new StudentAttendanceCalendarResponse.DayEntry(
+                date,
+                dayState,
+                finalized,
+                presentCount,
+                pendingCount,
+                absentCount,
+                liveCount,
+                items);
+    }
+
+    private List<Student> resolveClassRoster(FacultyClass fc, List<AttendanceRecord> records) {
+        Map<Long, Student> rosterByStudentId = new LinkedHashMap<>();
+        for (AttendanceRecord record : records) {
+            Student student = record.getStudent();
+            rosterByStudentId.putIfAbsent(student.getId(), student);
+        }
+        for (ClassEnrollment enrollment : enrollmentRepository.findByFacultyClassIdWithDetails(fc.getId())) {
+            Student student = enrollment.getStudent();
+            if (student.isActive()) {
+                rosterByStudentId.putIfAbsent(student.getId(), student);
+            }
+        }
+        if (fc.isOpenToDepartments()) {
+            Set<Long> allowedDeptIds = fc.getAllowedDepartments().stream()
+                    .map(Department::getId)
+                    .collect(Collectors.toSet());
+            if (!allowedDeptIds.isEmpty()) {
+                String classBatch = fc.getBatchLabel();
+                for (Student student : studentRepository.findEligibleRosterForClass(
+                        fc.getSemester().getId(), allowedDeptIds)) {
+                    if (classBatch == null || classBatch.equals(student.getBatchLabel())) {
+                        rosterByStudentId.putIfAbsent(student.getId(), student);
+                    }
+                }
+            }
+        }
+        return rosterByStudentId.values().stream()
+                .sorted(Comparator.comparing(Student::getRollNumber, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
+    private FacultyClass loadClassWithOwnerCheck(Long facultyClassId, UUID requesterUserId) {
+        if (facultyClassId == null || facultyClassId <= 0) {
+            throw new IllegalArgumentException("Faculty class id must be a positive number");
+        }
+        FacultyClass fc = facultyClassRepository.findByIdWithDetails(facultyClassId)
+                .orElseThrow(() -> new ResourceNotFoundException("Faculty class not found with id: " + facultyClassId));
+        if (requesterUserId != null && !fc.getFaculty().getUser().getId().equals(requesterUserId)) {
+            throw new AccessDeniedException("You can only view attendance reports for your own classes");
+        }
+        return fc;
+    }
+
+    private static String resolveSessionStudentState(AttendanceSession session, AttendanceRecord record) {
+        if (record != null) {
+            return record.getStatus().name();
+        }
+        return session.getStatus() == AttendanceSessionStatus.OPEN ? "LIVE" : AttendanceStatus.ABSENT.name();
+    }
+
+    private static int compareStudentsByRegistration(Student a, Student b) {
+        String regA = normalizeRegistrationForSort(a.getRegistrationNumber());
+        String regB = normalizeRegistrationForSort(b.getRegistrationNumber());
+        if (regA == null && regB != null) {
+            return 1;
+        }
+        if (regA != null && regB == null) {
+            return -1;
+        }
+        if (regA != null) {
+            int regCmp = compareNaturalIgnoreCase(regA, regB);
+            if (regCmp != 0) {
+                return regCmp;
+            }
+        }
+        String nameA = a.getUser().getDisplayName() != null ? a.getUser().getDisplayName() : "";
+        String nameB = b.getUser().getDisplayName() != null ? b.getUser().getDisplayName() : "";
+        int nameCmp = String.CASE_INSENSITIVE_ORDER.compare(nameA, nameB);
+        if (nameCmp != 0) {
+            return nameCmp;
+        }
+        return Comparator.<Long>nullsLast(Comparator.naturalOrder()).compare(a.getId(), b.getId());
+    }
+
+    private static String normalizeRegistrationForSort(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static int compareNaturalIgnoreCase(String left, String right) {
+        int i = 0;
+        int j = 0;
+        while (i < left.length() && j < right.length()) {
+            char c1 = left.charAt(i);
+            char c2 = right.charAt(j);
+            if (Character.isDigit(c1) && Character.isDigit(c2)) {
+                int iEnd = i;
+                while (iEnd < left.length() && Character.isDigit(left.charAt(iEnd))) {
+                    iEnd++;
+                }
+                int jEnd = j;
+                while (jEnd < right.length() && Character.isDigit(right.charAt(jEnd))) {
+                    jEnd++;
+                }
+                String numA = stripLeadingZeros(left.substring(i, iEnd));
+                String numB = stripLeadingZeros(right.substring(j, jEnd));
+                if (numA.length() != numB.length()) {
+                    return Integer.compare(numA.length(), numB.length());
+                }
+                int digitCmp = numA.compareTo(numB);
+                if (digitCmp != 0) {
+                    return digitCmp;
+                }
+                int lenCmp = Integer.compare(iEnd - i, jEnd - j);
+                if (lenCmp != 0) {
+                    return lenCmp;
+                }
+                i = iEnd;
+                j = jEnd;
+            } else {
+                int charCmp = Character.compare(Character.toLowerCase(c1), Character.toLowerCase(c2));
+                if (charCmp != 0) {
+                    return charCmp;
+                }
+                i++;
+                j++;
+            }
+        }
+        return Integer.compare(left.length() - i, right.length() - j);
+    }
+
+    private static String stripLeadingZeros(String digits) {
+        int idx = 0;
+        while (idx < digits.length() && digits.charAt(idx) == '0') {
+            idx++;
+        }
+        return digits.substring(idx);
+    }
+
+    private static void validateDateRange(LocalDate fromDate, LocalDate toDate) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new IllegalArgumentException("From date cannot be after To date");
+        }
+    }
+
+    private static String formatPercentCell(double value) {
+        return String.format(Locale.US, "%.2f%%", value);
+    }
+
+    private static String formatCsvMarkState(String state) {
+        return switch (state) {
+            case "PRESENT", "MANUAL_OVERRIDE" -> "P";
+            case "PENDING_VERIFICATION" -> "Pending";
+            case "ABSENT" -> "A";
+            case "LIVE" -> "Live";
+            default -> state;
+        };
+    }
+
+    private record StudentTimelineEntry(AttendanceSession session, AttendanceRecord record, String state) {
     }
 
     private static long countStatus(List<AttendanceRecord> records, AttendanceStatus target) {

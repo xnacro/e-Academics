@@ -109,4 +109,39 @@ public interface AttendanceSessionRepository extends JpaRepository<AttendanceSes
             @Param("departmentId") Long departmentId,
             @Param("semesterId") Long semesterId,
             @Param("batchLabel") String batchLabel);
+
+    @Query("""
+            SELECT DISTINCT s FROM AttendanceSession s
+            JOIN FETCH s.facultyClass fc
+            JOIN FETCH fc.faculty f
+            JOIN FETCH f.user
+            JOIN FETCH f.department
+            JOIN FETCH fc.semester sem
+            JOIN FETCH sem.academicYear
+            JOIN FETCH fc.allowedDepartments
+            LEFT JOIN FETCH s.timetableSlot
+            WHERE s.status <> com.eacademics.server.enums.AttendanceSessionStatus.CANCELLED
+              AND fc.active = true
+              AND sem.id = :semesterId
+              AND EXISTS (
+                  SELECT 1 FROM fc.allowedDepartments ad
+                  WHERE ad.id = :departmentId
+              )
+              AND (fc.batchLabel IS NULL OR fc.batchLabel = :batchLabel)
+              AND (
+                  fc.openToDepartments = true
+                  OR EXISTS (
+                      SELECT 1 FROM ClassEnrollment ce
+                      WHERE ce.facultyClass = fc
+                        AND ce.student.id = :studentId
+                        AND ce.active = true
+                  )
+              )
+            ORDER BY s.sessionDate DESC, s.scheduledStart DESC, s.id DESC
+            """)
+    List<AttendanceSession> findEligibleSessionsForStudent(
+            @Param("studentId") Long studentId,
+            @Param("departmentId") Long departmentId,
+            @Param("semesterId") Long semesterId,
+            @Param("batchLabel") String batchLabel);
 }

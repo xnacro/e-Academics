@@ -59,8 +59,26 @@ export const getStudentHistory = (token, userId) =>
   apiRequest(`/attendance-sessions/student-history/${userId}`, 'GET', token)
 export const getStudentSummary = (token, userId) =>
   apiRequest(`/attendance-sessions/student-summary/${userId}`, 'GET', token)
+export const getStudentAttendanceCalendar = (token, userId, filters = {}) =>
+  apiRequest(`/attendance-sessions/student-calendar/${userId}` + buildQuery(filters), 'GET', token)
 export const markAttendance = (token, sessionId, payload) =>
   apiRequest(`/attendance-sessions/${sessionId}/mark`, 'POST', token, payload)
+
+export const getClassAttendanceReport = (token, facultyClassId, filters = {}, options = {}) =>
+  apiRequest(
+    `/faculty-classes/${facultyClassId}/attendance-report` + buildQuery(filters),
+    'GET',
+    token,
+    undefined,
+    undefined,
+    options,
+  )
+export const downloadClassAttendanceReportCsv = (token, facultyClassId, filters = {}, filename = 'class-attendance-report.csv') =>
+  downloadCsvFile(
+    `/faculty-classes/${facultyClassId}/attendance-report/export` + buildQuery(filters),
+    token,
+    filename,
+  )
 
 export const listFacultySessions = (token, facultyId) =>
   apiRequest('/attendance-sessions' + buildQuery({ facultyId }), 'GET', token)

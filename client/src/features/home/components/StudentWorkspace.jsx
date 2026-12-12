@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/Icon'
 import { formatBranchShort } from '../../auth/data/campusOptions'
 import {
   captureBrowserLocation,
+  getStudentAttendanceCalendar,
   joinClassByCode,
   markAttendance,
 } from '../services/campusApi'
@@ -14,6 +15,8 @@ import {
   formatTimeRange,
   shortBatch,
 } from '../utils/campusFormat'
+import { AttendanceHeatmap } from './AttendanceHeatmap'
+import { AsyncProgressBar, SectionSkeleton } from './CampusLoader'
 import { RoleOnboardingCard } from './RoleOnboardingCard'
 import { StudentEnrollmentCard } from './StudentEnrollmentCard'
 
@@ -235,6 +238,43 @@ export function StudentAcademicPanel({
   const [joinBusy, setJoinBusy] = useState(false)
   const [joinMsg, setJoinMsg] = useState(null)
   const [historyFilter, setHistoryFilter] = useState('ALL')
+  const [calendarSubjectId, setCalendarSubjectId] = useState('')
+  const calendarCardRef = useRef(null)
+  const historyRevision = useMemo(
+    () => (history || []).map((r) => `${r.sessionId}:${r.status}`).join('|'),
+    [history],
+  )
+  const calendarRequestKey = `${userId || ''}|${calendarSubjectId}|${historyRevision}`
+  const [calendarState, setCalendarState] = useState({ loadedKey: '', error: '', data: null })
+
+  useEffect(() => {
+    if (!student || !userId || !token) return undefined
+    let active = true
+    getStudentAttendanceCalendar(
+      token,
+      userId,
+      calendarSubjectId ? { facultyClassId: calendarSubjectId } : {},
+    )
+      .then((data) => {
+        if (active) setCalendarState({ loadedKey: calendarRequestKey, error: '', data })
+      })
+      .catch((err) => {
+        if (active) {
+          setCalendarState((prev) => ({
+            ...prev,
+            loadedKey: calendarRequestKey,
+            error: err.message || 'Unable to load attendance calendar.',
+          }))
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [token, userId, student, calendarSubjectId, calendarRequestKey])
+
+  const calendarLoading = Boolean(
+    student && userId && token && calendarState.loadedKey !== calendarRequestKey,
+  )
 
   const filteredHistory = useMemo(
     () =>
@@ -283,8 +323,14 @@ export function StudentAcademicPanel({
         <div className="bento-card dark-card">
           <span className="bento-eyebrow">ATTENDANCE SUMMARY</span>
           <div className="bento-stat-big">{overallPercent}%</div>
-          <p className="bento-muted-light">
-            {presentTotal} attended · {absentTotal} absent across {summary.length} subject(s).
+          <p className="bento-muted-light bento-icon-summary">
+            <span title="Attended classes">
+              <Icon name="check" /> {presentTotal} present
+            </span>
+            <span title="Absent classes">· {absentTotal} absent</span>
+            <span title="Enrolled subjects">
+              · <Icon name="book" /> {summary.length}
+            </span>
           </p>
         </div>
 
@@ -314,37 +360,141 @@ export function StudentAcademicPanel({
         <>
           <div className="bento-card">
             <div className="home-section-head">
-              <div>
+              <div className="home-icon-heading" title="Recorded attendance across subjects">
+                <span className="home-heading-icon" aria-hidden="true">
+                  <Icon name="barChart" />
+                </span>
                 <h3>Subject Attendance</h3>
-                <p className="campus-subtext">Recorded attendance across classes</p>
+                <span className="home-count-pill">{summary.length}</span>
               </div>
             </div>
 
             {summary.length === 0 ? (
-              <p className="campus-subtext">No attendance records recorded yet.</p>
+              <p className="campus-inline-empty">
+                <Icon name="book" />
+                <span>No attendance recorded yet</span>
+              </p>
             ) : (
               <div className="course-progress-list">
-                {summary.map((course, idx) => (
-                  <div key={course.facultyClassId} className="course-progress-row">
-                    <div className="course-progress-meta">
-                      <strong>{course.subjectName}</strong>
-                      <span>
-                        {course.subjectCode || course.subjectType} · {course.presentCount + course.manualOverrideCount}/
-                        {course.totalSessionsRecorded} attended
-                        {course.pendingVerificationCount > 0 ? ` · ${course.pendingVerificationCount} pending` : ''}
-                      </span>
-                    </div>
-                    <div className="course-bar-wrap">
-                      <div className="course-bar">
-                        <span
-                          className={`course-fill tone-${SUBJECT_TONES[idx % SUBJECT_TONES.length]}`}
-                          style={{ width: `${Math.min(100, Math.round(course.attendancePercentage))}%` }}
-                        />
+                {summary.map((course, idx) => {
+                  const idStr = String(course.facultyClassId)
+                  const isActiveFilter = calendarSubjectId === idStr
+                  const attendedCount = course.presentCount + course.manualOverrideCount
+                  return (
+                    <button
+                      key={course.facultyClassId}
+                      type="button"
+                      className={`course-progress-row is-interactive ${isActiveFilter ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setCalendarSubjectId((prev) => (prev === idStr ? '' : idStr))
+                        calendarCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                      }}
+                    >
+                      <div className="course-progress-meta">
+                        <strong>{course.subjectName}</strong>
+                        <span className="analytics-stat-pair">
+                          {course.subjectCode ? (
+                            <span className="subject-picker-kicker-code campus-mono">{course.subjectCode}</span>
+                          ) : (
+                            <span>{course.subjectType === 'LAB' ? 'Lab' : 'Theory'}</span>
+                          )}
+                          <Icon name="check" />
+                          <span>
+                            {attendedCount}/{course.totalSessionsRecorded}
+                          </span>
+                          {course.pendingVerificationCount > 0 && (
+                            <span className="analytics-stat-muted">· {course.pendingVerificationCount} pend</span>
+                          )}
+                        </span>
                       </div>
-                      <strong>{Math.round(course.attendancePercentage)}%</strong>
-                    </div>
-                  </div>
-                ))}
+                      <div className="course-bar-wrap">
+                        <div className="course-bar">
+                          <span
+                            className={`course-fill tone-${SUBJECT_TONES[idx % SUBJECT_TONES.length]}`}
+                            style={{ width: `${Math.min(100, Math.round(course.attendancePercentage))}%` }}
+                          />
+                        </div>
+                        <strong>{Math.round(course.attendancePercentage)}%</strong>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <div ref={calendarCardRef} className="bento-card campus-scroll-target">
+            <div className="home-section-head">
+              <div
+                className="home-icon-heading"
+                title="Green = Present · Amber = Partial / Pending · Red = Absent"
+              >
+                <span className="home-heading-icon" aria-hidden="true">
+                  <Icon name="calendar" />
+                </span>
+                <h3>Attendance Calendar</h3>
+              </div>
+              {calendarState.data && (
+                <span
+                  className={`campus-pill ${
+                    calendarState.data.totalClasses === 0
+                      ? 'neutral'
+                      : calendarState.data.attendancePercentage >= 75
+                        ? 'ok'
+                        : calendarState.data.attendancePercentage >= 60
+                          ? 'warn'
+                          : 'danger'
+                  }`}
+                >
+                  {calendarState.data.attendedCount}/{calendarState.data.totalClasses} ·{' '}
+                  {Math.round(calendarState.data.attendancePercentage)}%
+                </span>
+              )}
+            </div>
+
+            {(calendarState.data?.subjects?.length > 0 || summary.length > 0) && (
+              <div className="campus-chip-row" style={{ marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className={`campus-filter-chip ${calendarSubjectId === '' ? 'active' : ''}`}
+                  onClick={() => setCalendarSubjectId('')}
+                >
+                  All
+                </button>
+                {(calendarState.data?.subjects || summary).map((subj) => {
+                  const idStr = String(subj.facultyClassId)
+                  return (
+                    <button
+                      key={idStr}
+                      type="button"
+                      className={`campus-filter-chip ${calendarSubjectId === idStr ? 'active' : ''}`}
+                      onClick={() => setCalendarSubjectId(idStr)}
+                    >
+                      {subj.subjectName}
+                      {subj.subjectCode ? ` (${subj.subjectCode})` : ''}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {calendarState.error && (
+              <p className="campus-notice error" role="alert">{calendarState.error}</p>
+            )}
+
+            {calendarLoading && !calendarState.data ? (
+              <SectionSkeleton
+                variant="calendar"
+                label="Loading your date-wise attendance calendar…"
+              />
+            ) : (
+              <div className={`analytics-body ${calendarLoading ? 'is-updating' : ''}`}>
+                <AsyncProgressBar active={calendarLoading} label="Updating calendar…" />
+                <AttendanceHeatmap
+                  days={calendarState.data?.days || []}
+                  showSubjectOnSession={!calendarSubjectId}
+                  emptyMessage="No attendance sessions recorded for this selection yet."
+                />
               </div>
             )}
           </div>
@@ -352,7 +502,13 @@ export function StudentAcademicPanel({
           <div className="home-panel-grid">
             <div id="academic-subjects" className="bento-card campus-scroll-target">
               <div className="home-section-head">
-                <h3>Join Subject by Code</h3>
+                <div className="home-icon-heading" title="Join a subject using its class invite code">
+                  <span className="home-heading-icon" aria-hidden="true">
+                    <Icon name="link" />
+                  </span>
+                  <h3>Join Subject</h3>
+                  <span className="home-count-pill">{classes.length}</span>
+                </div>
               </div>
               <form className="campus-otp-row" onSubmit={handleJoinClass}>
                 <input
@@ -360,7 +516,7 @@ export function StudentAcademicPanel({
                   type="text"
                   maxLength={20}
                   required
-                  placeholder="Join code (e.g. CL-AB12)"
+                  placeholder="Code (e.g. CL-AB12)"
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 />
@@ -376,23 +532,64 @@ export function StudentAcademicPanel({
               )}
               <div className="campus-chip-list" style={{ marginTop: 12 }}>
                 {classes.length === 0 ? (
-                  <span className="campus-subtext">No visible subjects yet for your semester/branch.</span>
+                  <span className="campus-inline-empty">
+                    <Icon name="book" />
+                    <span>No subjects available</span>
+                  </span>
                 ) : (
-                  classes.map((c) => (
-                    <div key={c.id} className="campus-mini-card">
-                      <strong>{c.subjectName}</strong>
-                      <span>{c.facultyDisplayName} · {c.joinCode || c.subjectType}</span>
-                    </div>
-                  ))
+                  classes.map((c) => {
+                    const isLab = c.subjectType === 'LAB'
+                    return (
+                      <div key={c.id} className="campus-mini-card">
+                        <div className="campus-mini-card-head">
+                          <span
+                            className={`campus-mini-icon ${isLab ? 'tone-purple' : 'tone-blue'}`}
+                            aria-hidden="true"
+                          >
+                            <Icon name={isLab ? 'code' : 'book'} />
+                          </span>
+                          <div className="campus-mini-title-wrap">
+                            <div className="campus-mini-kicker">
+                              {c.subjectCode && (
+                                <span className="subject-picker-kicker-code campus-mono">{c.subjectCode}</span>
+                              )}
+                              {c.subjectCode && <span className="subject-picker-kicker-sep" aria-hidden="true">·</span>}
+                              <span className={`subject-picker-kicker-type ${isLab ? 'is-lab' : ''}`}>
+                                {isLab ? 'Lab' : 'Theory'}
+                              </span>
+                            </div>
+                            <strong className="campus-mini-title">{c.subjectName}</strong>
+                          </div>
+                        </div>
+                        <div className="campus-meta-pills">
+                          {c.facultyDisplayName && (
+                            <span className="campus-meta-chip" title="Faculty">
+                              <Icon name="users" />
+                              {c.facultyDisplayName}
+                            </span>
+                          )}
+                          {c.joinCode && (
+                            <span className="campus-meta-chip campus-mono" title="Join Code">
+                              <Icon name="link" />
+                              {c.joinCode}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })
                 )}
               </div>
             </div>
 
             <div id="academic-reports" className="bento-card campus-live-card campus-scroll-target">
               <div className="home-section-head">
-                <div>
-                  <h3>Attendance History ({filteredHistory.length})</h3>
-                  <p className="campus-subtext">Grouped date-wise</p>
+                <div className="home-icon-heading" title="Date-wise attendance records">
+                  <span className="home-heading-icon" aria-hidden="true">
+                    <Icon name="fileText" />
+                  </span>
+                  <h3>History</h3>
+                  <span className="home-count-pill">{filteredHistory.length}</span>
                 </div>
                 <div className="campus-chip-row">
                   {[
@@ -412,8 +609,11 @@ export function StudentAcademicPanel({
                 </div>
               </div>
               {groupedHistory.length === 0 ? (
-                <p className="campus-subtext">
-                  {history.length === 0 ? 'No attendance submissions yet.' : `No ${historyFilter.toLowerCase()} records yet.`}
+                <p className="campus-inline-empty">
+                  <Icon name="fileText" />
+                  <span>
+                    {history.length === 0 ? 'No attendance records yet' : `No ${historyFilter.toLowerCase()} records`}
+                  </span>
                 </p>
               ) : (
                 <div className="report-date-groups">
@@ -437,7 +637,7 @@ export function StudentAcademicPanel({
                                 <strong>{rec.subjectName}</strong>
                                 <div className="campus-meta-pills">
                                   <span className="campus-meta-chip">
-                                    <Icon name="calendar" />
+                                    <Icon name="clock" />
                                     {formatTimeRange(rec.scheduledStart, rec.scheduledEnd)}
                                   </span>
                                   <span className="campus-tag">{formatClassMode(rec.classModeLabel)}</span>

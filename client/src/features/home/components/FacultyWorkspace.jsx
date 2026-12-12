@@ -13,6 +13,8 @@ import {
   shortBatch,
 } from '../utils/campusFormat'
 import { BatchSessionField } from './BatchSessionField'
+import { AsyncProgressBar, SectionSkeleton } from './CampusLoader'
+import { FacultyClassAnalyticsCard } from './FacultyClassAnalyticsCard'
 import { SubjectPicker } from './SubjectPicker'
 import {
   cancelAttendanceSession,
@@ -1009,78 +1011,134 @@ export function FacultyAcademicPanel({
       ) : (
         <div id="academic-subjects" className="bento-card campus-scroll-target">
           <div className="home-section-head">
-            <div>
-              <h3>My Subjects ({activeClassCount})</h3>
-              <p className="campus-subtext">Each card lists target branch(es), code, batch, and join code.</p>
+            <div className="home-icon-heading" title="Subjects and target branches">
+              <span className="home-heading-icon" aria-hidden="true">
+                <Icon name="book" />
+              </span>
+              <h3>Subjects</h3>
+              <span className="home-count-pill">{activeClassCount}</span>
             </div>
             <div className="campus-inline-group">
               {archivedClassCount > 0 && (
                 <button
                   type="button"
                   className={`campus-filter-chip ${showArchivedClasses ? 'active' : ''}`}
+                  title={showArchivedClasses ? 'Hide archived subjects' : 'Show archived subjects'}
                   onClick={() => setShowArchivedClasses((prev) => !prev)}
                 >
-                  {showArchivedClasses ? 'Hide Archived' : `Archived (${archivedClassCount})`}
+                  <Icon name="archive" />
+                  {showArchivedClasses ? 'Hide' : `Archived (${archivedClassCount})`}
                 </button>
               )}
               <button
                 type="button"
                 className="pill-btn primary"
+                title="Create a new subject"
                 onClick={() => setSubjectFormState({ mode: 'create', target: null })}
               >
-                + Add Subject
+                + Subject
               </button>
             </div>
           </div>
 
           <div className="campus-chip-list">
             {visibleClasses.length === 0 ? (
-              <p className="campus-subtext">No active subjects yet.</p>
+              <p className="campus-inline-empty">
+                <Icon name="book" />
+                <span>No active subjects</span>
+              </p>
             ) : (
               visibleClasses.map((c) => {
                 const isArchived = c.active === false
+                const isLab = c.subjectType === 'LAB'
+                const shortSem = String(c.semesterName || '').replace(/\bSemester\b/i, 'Sem').trim()
                 return (
                   <div key={c.id} className={`campus-mini-card ${isArchived ? 'is-archived' : ''}`}>
                     <div className="campus-mini-card-head">
-                      <strong>
-                        {c.subjectName} {c.subjectCode ? `(${c.subjectCode})` : ''}
-                      </strong>
-                      <span className="campus-tag">{formatSubjectType(c.subjectType)}</span>
-                      {isArchived && <span className="campus-pill warn">Archived</span>}
+                      <span
+                        className={`campus-mini-icon ${isLab ? 'tone-purple' : 'tone-blue'}`}
+                        aria-hidden="true"
+                      >
+                        <Icon name={isLab ? 'code' : 'book'} />
+                      </span>
+                      <div className="campus-mini-title-wrap">
+                        <div className="campus-mini-kicker">
+                          {c.subjectCode && (
+                            <span className="subject-picker-kicker-code campus-mono" title="Subject Code">
+                              {c.subjectCode}
+                            </span>
+                          )}
+                          {c.subjectCode && <span className="subject-picker-kicker-sep" aria-hidden="true">·</span>}
+                          <span className={`subject-picker-kicker-type ${isLab ? 'is-lab' : ''}`}>
+                            {formatSubjectType(c.subjectType)}
+                          </span>
+                          {isArchived && <span className="campus-pill warn">Archived</span>}
+                        </div>
+                        <strong className="campus-mini-title">{c.subjectName}</strong>
+                      </div>
                     </div>
-                    <div className="campus-chip-row">
-                      {(c.allowedDepartments || []).map((d) => (
-                        <span key={d.id} className="campus-tag" title={d.name}>
-                          {formatDepartmentLabel(d)}
+                    {(c.allowedDepartments || []).length > 0 && (
+                      <div className="campus-chip-row">
+                        {c.allowedDepartments.map((d) => (
+                          <span key={d.id} className="campus-tag" title={d.name}>
+                            {formatDepartmentLabel(d)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="campus-meta-pills">
+                      {shortSem && (
+                        <span className="campus-meta-chip" title={c.semesterName}>
+                          <Icon name="cap" />
+                          {shortSem}
                         </span>
-                      ))}
+                      )}
+                      <span
+                        className="campus-meta-chip"
+                        title={c.batchLabel ? `Session ${c.batchLabel}` : 'All Batches'}
+                      >
+                        <Icon name="calendar" />
+                        {c.batchLabel ? shortBatch(c.batchLabel) : 'All'}
+                      </span>
+                      <span className="campus-meta-chip campus-mono" title="Class Join Code">
+                        <Icon name="link" />
+                        {c.joinCode}
+                      </span>
+                      <span
+                        className="campus-meta-chip"
+                        title={c.openToDepartments ? 'Open to target branch students' : 'Join by code only'}
+                      >
+                        <Icon name={c.openToDepartments ? 'users' : 'lock'} />
+                        {c.openToDepartments ? 'Branch' : 'Code'}
+                      </span>
                     </div>
-                    <span>
-                      {c.semesterName} · Batch {c.batchLabel ? shortBatch(c.batchLabel) : 'All'} · Join{' '}
-                      <strong className="campus-mono">{c.joinCode}</strong> ·{' '}
-                      {c.openToDepartments ? 'Open to Branch' : 'Code Only'}
-                    </span>
                     <div className="campus-mini-card-actions">
                       <button
                         type="button"
                         className="pill-btn secondary compact"
+                        title="Copy subject to another branch"
                         onClick={() => setSubjectFormState({ mode: 'clone', target: c })}
                       >
-                        Copy to Branch
+                        <Icon name="copy" />
+                        Branch
                       </button>
                       <button
                         type="button"
                         className="pill-btn secondary compact"
+                        title="Edit subject"
                         onClick={() => setSubjectFormState({ mode: 'edit', target: c })}
                       >
+                        <Icon name="edit" />
                         Edit
                       </button>
                       <button
                         type="button"
                         className="pill-btn secondary compact"
+                        title={isArchived ? 'Restore subject' : 'Archive subject'}
                         disabled={busyKey === `cls-${c.id}`}
                         onClick={() => handleToggleClassStatus(c)}
                       >
+                        <Icon name={isArchived ? 'refresh' : 'archive'} />
                         {busyKey === `cls-${c.id}`
                           ? 'Saving…'
                           : isArchived
@@ -1098,21 +1156,30 @@ export function FacultyAcademicPanel({
 
       <div className="bento-card">
         <div className="home-section-head">
-          <div>
-            <h3>Department Student Verification ({formatBranchShort(faculty.departmentName || faculty.departmentCode)})</h3>
-            <p className="campus-subtext">
-              Verify pending students once confirmed — their identity locks permanently with an audit log.
-            </p>
+          <div
+            className="home-icon-heading"
+            title="Verified student identities lock permanently with an audit log"
+          >
+            <span className="home-heading-icon" aria-hidden="true">
+              <Icon name="shieldCheck" />
+            </span>
+            <h3>Verification</h3>
+            <span className="campus-tag">{formatBranchShort(faculty.departmentName || faculty.departmentCode)}</span>
           </div>
-          <div className="campus-chip-row">
-            {['PENDING', 'VERIFIED', 'REJECTED', 'ALL'].map((status) => (
+          <div className="campus-chip-row" role="group" aria-label="Filter students by verification status">
+            {[
+              { key: 'PENDING', label: 'Pending' },
+              { key: 'VERIFIED', label: 'Verified' },
+              { key: 'REJECTED', label: 'Rejected' },
+              { key: 'ALL', label: 'All' },
+            ].map((item) => (
               <button
-                key={status}
+                key={item.key}
                 type="button"
-                className={`campus-filter-chip ${statusFilter === status ? 'active' : ''}`}
-                onClick={() => setStatusFilter(status)}
+                className={`campus-filter-chip ${statusFilter === item.key ? 'active' : ''}`}
+                onClick={() => setStatusFilter(item.key)}
               >
-                {status}
+                {item.label}
               </button>
             ))}
           </div>
@@ -1120,17 +1187,41 @@ export function FacultyAcademicPanel({
 
         <div className="campus-history-list">
           {filteredStudents.length === 0 ? (
-            <p className="campus-subtext">No students in {statusFilter} status.</p>
+            <p className="campus-inline-empty">
+              <Icon name="users" />
+              <span>No {statusFilter === 'ALL' ? '' : `${statusFilter.toLowerCase()} `}students</span>
+            </p>
           ) : (
             filteredStudents.map((s) => (
               <div key={s.id} className="campus-history-row">
                 <div>
-                  <strong>{s.displayName || s.username}</strong>{' '}
-                  <span className="campus-mono campus-subtext">
-                    ({s.rollNumber}{s.registrationNumber ? ` · Reg ${s.registrationNumber}` : ''})
-                  </span>
-                  <div className="campus-subtext">
-                    {s.semesterName} · {s.batchLabel} · {s.email}
+                  <div className="campus-inline-group">
+                    <strong>{s.displayName || s.username}</strong>
+                    {s.registrationNumber && (
+                      <span className="campus-reg-badge campus-mono" title="Registration Number">
+                        {s.registrationNumber}
+                      </span>
+                    )}
+                    {s.rollNumber && (
+                      <span className="campus-tag campus-mono" title="Roll Number">
+                        {s.rollNumber}
+                      </span>
+                    )}
+                  </div>
+                  <div className="campus-meta-pills" style={{ marginTop: 4 }}>
+                    {s.semesterName && (
+                      <span className="campus-meta-chip">
+                        <Icon name="cap" />
+                        {String(s.semesterName).replace(/\bSemester\b/i, 'Sem').trim()}
+                      </span>
+                    )}
+                    {s.batchLabel && (
+                      <span className="campus-meta-chip">
+                        <Icon name="calendar" />
+                        {shortBatch(s.batchLabel)}
+                      </span>
+                    )}
+                    {s.email && <span className="campus-subtext">{s.email}</span>}
                   </div>
                 </div>
                 <div className="campus-inline-group">
@@ -1183,6 +1274,12 @@ export function FacultyAcademicPanel({
           )}
         </div>
       </div>
+
+      <FacultyClassAnalyticsCard
+        token={token}
+        classes={classes}
+        sessions={sessions}
+      />
 
       <FacultySessionReportsCard
         token={token}
@@ -1390,8 +1487,10 @@ function FacultySessionReportsCard({
             disabled={sheetState.loading}
             onClick={() => openSessionSheet(selectedSessionId, false)}
           >
-            <Icon name="refresh" />
-            {sheetState.loading ? 'Loading…' : 'Refresh'}
+            <span className={sheetState.loading ? 'campus-spin' : ''} aria-hidden="true">
+              <Icon name="refresh" />
+            </span>
+            {sheetState.loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
 
@@ -1440,9 +1539,10 @@ function FacultySessionReportsCard({
         )}
 
         {sheetState.loading && !sheet ? (
-          <p className="campus-subtext">Loading present and absent student list…</p>
+          <SectionSkeleton variant="sheet" label="Loading present and absent student list…" />
         ) : sheet ? (
-          <>
+          <div className={`analytics-body ${sheetState.loading ? 'is-updating' : ''}`}>
+            <AsyncProgressBar active={sheetState.loading} label="Refreshing attendance sheet…" />
             <div className="sheet-summary-grid">
               <div className="sheet-metric tone-ok">
                 <strong>{presentTotal}</strong>
@@ -1519,7 +1619,7 @@ function FacultySessionReportsCard({
                 )}
               </div>
             )}
-          </>
+          </div>
         ) : null}
       </div>
     )
@@ -1528,9 +1628,12 @@ function FacultySessionReportsCard({
   return (
     <div id="academic-reports" className="bento-card campus-live-card campus-scroll-target">
       <div className="home-section-head">
-        <div>
-          <h3>Session Reports ({filteredSessions.length})</h3>
-          <p className="campus-subtext">Tap any class to view present &amp; absent students</p>
+        <div className="home-icon-heading" title="Tap any session to inspect present and absent students">
+          <span className="home-heading-icon" aria-hidden="true">
+            <Icon name="fileText" />
+          </span>
+          <h3>Sessions</h3>
+          <span className="home-count-pill">{filteredSessions.length}</span>
         </div>
         <div className="campus-inline-group">
           {semesterOptions.length > 0 && (
@@ -1551,17 +1654,21 @@ function FacultySessionReportsCard({
           <button
             type="button"
             className="pill-btn primary compact"
+            title="Export session reports as CSV"
             disabled={exportingCsv}
             onClick={onExportCsv}
           >
-            <Icon name="fileText" />
-            {exportingCsv ? 'Exporting…' : 'Export CSV'}
+            <Icon name="download" />
+            {exportingCsv ? 'Exporting…' : 'CSV'}
           </button>
         </div>
       </div>
 
       {groupedByDate.length === 0 ? (
-        <p className="campus-subtext">No attendance classes recorded for this semester yet.</p>
+        <p className="campus-inline-empty">
+          <Icon name="calendar" />
+          <span>No sessions recorded</span>
+        </p>
       ) : (
         <div className="report-date-groups">
           {groupedByDate.map(([dateKey, daySessions]) => (
@@ -1595,18 +1702,18 @@ function FacultySessionReportsCard({
                         <span className="campus-tag">{formatClassMode(s.classModeLabel)}</span>
                       </div>
                       <div className="campus-meta-pills">
-                        <span className="campus-meta-chip">
+                        <span className="campus-meta-chip" title={s.semesterName}>
                           <Icon name="cap" />
-                          {s.semesterName}
+                          {String(s.semesterName || '').replace(/\bSemester\b/i, 'Sem').trim()}
                           {s.batchLabel ? ` · ${shortBatch(s.batchLabel)}` : ` · ${s.academicYearLabel}`}
                         </span>
                         <span className="campus-meta-chip">
-                          <Icon name="calendar" />
+                          <Icon name="clock" />
                           {formatTimeRange(s.scheduledStart, s.scheduledEnd)}
                         </span>
                         <span className="campus-meta-chip">
                           <Icon name="mapPin" />
-                          {s.roomLabel || 'Room TBA'}
+                          {s.roomLabel || 'TBA'}
                         </span>
                       </div>
                     </div>

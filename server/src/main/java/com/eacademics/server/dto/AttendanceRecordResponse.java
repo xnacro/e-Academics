@@ -96,4 +96,46 @@ public record AttendanceRecordResponse(
                 record.getOverrideReason(),
                 record.getUpdatedAt());
     }
+
+    public static AttendanceRecordResponse missedClosedSession(AttendanceSession session, Student student) {
+        Objects.requireNonNull(session, "session");
+        Objects.requireNonNull(student, "student");
+        FacultyClass facultyClass = session.getFacultyClass();
+        Account studentUser = student.getUser();
+        Department dept = student.getDepartment();
+        String modeLabel = session.getSessionType() == SessionType.REGULAR ? "Normal (Regular)" : "Extra";
+
+        return new AttendanceRecordResponse(
+                -session.getId(),
+                session.getId(),
+                session.getSessionDate(),
+                session.getScheduledStart(),
+                session.getScheduledEnd(),
+                session.getSessionType(),
+                modeLabel,
+                facultyClass.getId(),
+                facultyClass.getSubjectName(),
+                facultyClass.getSubjectCode(),
+                student.getId(),
+                studentUser.getId(),
+                studentUser.getDisplayName(),
+                student.getRollNumber(),
+                student.getRegistrationNumber(),
+                student.getBatchLabel(),
+                dept.getId(),
+                dept.getCode(),
+                student.getVerificationStatus(),
+                AttendanceStatus.ABSENT,
+                null,
+                null,
+                false,
+                false,
+                (short) 0,
+                session.getClosedAt(),
+                null,
+                null,
+                null,
+                "Not marked before session closed",
+                session.getClosedAt());
+    }
 }

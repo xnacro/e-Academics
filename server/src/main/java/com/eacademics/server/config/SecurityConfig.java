@@ -133,6 +133,13 @@ public class SecurityConfig {
         }
     }
 
+    public static UUID extractCampusRequesterIfNotAdmin(Jwt jwt) {
+        if (jwt == null || "ADMIN".equals(jwt.getClaimAsString("token_type")) || jwt.getSubject() == null) {
+            return null;
+        }
+        return UUID.fromString(jwt.getSubject());
+    }
+
     public static CorsFilter buildCorsFilter(CorsConfigurationSource source, boolean gatewayManagesCors) {
         CorsFilter filter = new CorsFilter(source);
         if (!gatewayManagesCors) {
@@ -300,7 +307,10 @@ public class SecurityConfig {
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.PATCH, "/api/students/*/verify").hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.POST, "/api/faculty-classes/join").hasRole("USER")
-                        .requestMatchers(HttpMethod.GET, "/api/faculty-classes/*/students")
+                        .requestMatchers(HttpMethod.GET,
+                                        "/api/faculty-classes/*/students",
+                                        "/api/faculty-classes/*/attendance-report",
+                                        "/api/faculty-classes/*/attendance-report/export")
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.POST, "/api/faculty-classes/**", "/api/timetable-slots/**")
                                 .hasAnyRole("ADMIN", "FACULTY")

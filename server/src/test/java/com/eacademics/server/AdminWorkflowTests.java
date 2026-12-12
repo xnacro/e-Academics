@@ -10,14 +10,24 @@ import com.eacademics.server.dto.admin.AdminStatusRequest;
 import com.eacademics.server.dto.admin.GrantAdminRequest;
 import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
 import com.eacademics.server.dto.admin.ToggleCrRequest;
+import com.eacademics.server.entity.AcademicYear;
 import com.eacademics.server.entity.Account;
+import com.eacademics.server.entity.AttendanceRecord;
+import com.eacademics.server.entity.AttendanceSession;
 import com.eacademics.server.entity.Department;
+import com.eacademics.server.entity.Faculty;
+import com.eacademics.server.entity.FacultyClass;
+import com.eacademics.server.entity.Semester;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.admin.Admin;
+import com.eacademics.server.enums.AttendanceStatus;
 import com.eacademics.server.enums.FacultyVerificationStatus;
+import com.eacademics.server.enums.SessionType;
 import com.eacademics.server.enums.StudentVerificationStatus;
+import com.eacademics.server.enums.SubjectType;
 import com.eacademics.server.repository.AcademicYearRepository;
 import com.eacademics.server.repository.AccountRepository;
+import com.eacademics.server.repository.AttendanceRecordRepository;
 import com.eacademics.server.repository.AttendanceSessionRepository;
 import com.eacademics.server.repository.DepartmentRepository;
 import com.eacademics.server.repository.FacultyClassRepository;
@@ -33,7 +43,10 @@ import com.eacademics.server.services.admin.AdminAuthService;
 import com.eacademics.server.services.admin.AdminService;
 import jakarta.servlet.Filter;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,6 +101,27 @@ class AdminWorkflowTests {
 
     @Autowired
     private DepartmentRepository departmentRepository;
+
+    @Autowired
+    private AcademicYearRepository academicYearRepository;
+
+    @Autowired
+    private SemesterRepository semesterRepository;
+
+    @Autowired
+    private FacultyRepository facultyRepository;
+
+    @Autowired
+    private FacultyClassRepository facultyClassRepository;
+
+    @Autowired
+    private StudentRepository studentRepository;
+
+    @Autowired
+    private AttendanceSessionRepository attendanceSessionRepository;
+
+    @Autowired
+    private AttendanceRecordRepository attendanceRecordRepository;
 
     private final Pbkdf2PasswordEncoder passwordEncoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
     private MockMvc mockMvc;
@@ -379,5 +413,114 @@ class AdminWorkflowTests {
         mockMvc.perform(get("/api/students")
                         .header("Authorization", "Bearer " + applicantToken))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void facultyAnalyticsReportCsvAndStudentCalendarEndpointsWorkThroughMvc() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        Admin admin = adminRepository.findFirstBySuperAdminTrueOrderByCreatedAtAsc()
+                .orElseGet(() -> adminRepository.saveAndFlush(new Admin(
+                        "rep." + suffix.toLowerCase() + "@example.com",
+                        "Report Admin",
+                        passwordEncoder.encode("AdminPass#1234"),
+                        true,
+                        null,
+                        "Test")));
+
+        Department dept = departmentRepository.saveAndFlush(
+                new Department("RP_" + suffix, "Report Dept " + suffix, "Test Department"));
+        AcademicYear year = academicYearRepository.saveAndFlush(
+                new AcademicYear("2031-2032", LocalDate.of(2031, 7, 1), LocalDate.of(2032, 6, 30)));
+        Semester sem = semesterRepository.saveAndFlush(
+                new Semester(year, (short) 3, "Sem 3 " + suffix, LocalDate.of(2031, 7, 1), LocalDate.of(2031, 12, 31)));
+
+        Account facultyAccount = authService.createAccount("fac." + suffix.toLowerCase() + "@example.com", "Prof. Demo");
+        Account studentAccount = authService.createAccount("stu." + suffix.toLowerCase() + "@example.com", "Student Demo");
+        accountRepository.flush();
+
+        Faculty faculty = facultyRepository.saveAndFlush(
+                new Faculty(facultyAccount, dept, "FEMP-" + suffix, "Assistant Professor", admin));
+        Student student = new Student(studentAccount, dept, sem, "RP25-" + suffix, null, "2025-2029");
+        student.verify(facultyAccount, Instant.now());
+        studentRepository.saveAndFlush(student);
+
+        FacultyClass fc = facultyClassRepository.saveAndFlush(new FacultyClass(
+                faculty,
+                sem,
+                Set.of(dept),
+                "2025-2029",
+                "OOPs Using Java",
+                "CS501",
+                SubjectType.THEORY,
+                "CL-RPT" + suffix.substring(0, 4),
+                true));
+
+        AttendanceSession session = new AttendanceSession(
+                fc,
+                null,
+                LocalDate.of(2026, 12, 10),
+                LocalTime.of(10, 0),
+                LocalTime.of(11, 0),
+                SessionType.REGULAR,
+                "Room 201",
+                "Inheritance",
+                null,
+                "salt:hash",
+                Instant.now().plusSeconds(300),
+                24.9225,
+                86.2225,
+                250);
+        session.close(Instant.now());
+        attendanceSessionRepository.saveAndFlush(session);
+
+        AttendanceSession sessionDec12 = new AttendanceSession(
+                fc,
+                null,
+                LocalDate.of(2026, 12, 12),
+                LocalTime.of(14, 0),
+                LocalTime.of(15, 0),
+                SessionType.EXTRA,
+                "Lab 1",
+                "Interfaces",
+                null,
+                "salt:hash",
+                Instant.now().plusSeconds(300),
+                24.9225,
+                86.2225,
+                250);
+        sessionDec12.close(Instant.now());
+        attendanceSessionRepository.saveAndFlush(sessionDec12);
+
+        attendanceRecordRepository.saveAndFlush(AttendanceRecord.createVerifiedSubmission(
+                sessionDec12, student, AttendanceStatus.PRESENT,
+                24.9225, 86.2225, 10.0, 12.0, true, true, (short) 1, Instant.now()));
+
+        String facultyToken = jwtTokenService.issueAccessToken(facultyAccount);
+        String studentToken = jwtTokenService.issueAccessToken(studentAccount);
+
+        mockMvc.perform(get("/api/faculty-classes/" + fc.getId() + "/attendance-report")
+                        .param("fromDate", "2026-12-01")
+                        .param("toDate", "2026-12-12")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalClasses").value(2))
+                .andExpect(jsonPath("$.eligibleStudentsCount").value(1))
+                .andExpect(jsonPath("$.students[0].attendedCount").value(1))
+                .andExpect(jsonPath("$.students[0].absentCount").value(1));
+
+        mockMvc.perform(get("/api/faculty-classes/" + fc.getId() + "/attendance-report/export")
+                        .param("fromDate", "2026-12-01")
+                        .param("toDate", "2026-12-12")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/attendance-sessions/student-calendar/" + studentAccount.getId())
+                        .param("facultyClassId", String.valueOf(fc.getId()))
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attendedCount").value(1))
+                .andExpect(jsonPath("$.absentCount").value(1))
+                .andExpect(jsonPath("$.days[0].dayState").value("ABSENT"))
+                .andExpect(jsonPath("$.days[1].dayState").value("PRESENT"));
     }
 }
