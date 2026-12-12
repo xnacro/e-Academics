@@ -39,6 +39,7 @@ import com.eacademics.server.repository.SemesterRepository;
 import com.eacademics.server.repository.StudentRepository;
 import com.eacademics.server.repository.admin.AdminAuditLogRepository;
 import com.eacademics.server.repository.admin.AdminRepository;
+import com.eacademics.server.services.AttendanceSessionService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -47,6 +48,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
@@ -74,6 +76,7 @@ public class AdminService {
     private final StudentRepository studentRepository;
     private final FacultyClassRepository facultyClassRepository;
     private final AttendanceSessionRepository attendanceSessionRepository;
+    private final AttendanceSessionService attendanceSessionService;
     private final Pbkdf2PasswordEncoder passwordEncoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
 
     public AdminService(
@@ -88,6 +91,35 @@ public class AdminService {
             StudentRepository studentRepository,
             FacultyClassRepository facultyClassRepository,
             AttendanceSessionRepository attendanceSessionRepository) {
+        this(
+                adminRepository,
+                auditLogRepository,
+                accountRepository,
+                profileRepository,
+                departmentRepository,
+                academicYearRepository,
+                semesterRepository,
+                facultyRepository,
+                studentRepository,
+                facultyClassRepository,
+                attendanceSessionRepository,
+                null);
+    }
+
+    @Autowired
+    public AdminService(
+            AdminRepository adminRepository,
+            AdminAuditLogRepository auditLogRepository,
+            AccountRepository accountRepository,
+            ProfileRepository profileRepository,
+            DepartmentRepository departmentRepository,
+            AcademicYearRepository academicYearRepository,
+            SemesterRepository semesterRepository,
+            FacultyRepository facultyRepository,
+            StudentRepository studentRepository,
+            FacultyClassRepository facultyClassRepository,
+            AttendanceSessionRepository attendanceSessionRepository,
+            AttendanceSessionService attendanceSessionService) {
         this.adminRepository = adminRepository;
         this.auditLogRepository = auditLogRepository;
         this.accountRepository = accountRepository;
@@ -99,6 +131,7 @@ public class AdminService {
         this.studentRepository = studentRepository;
         this.facultyClassRepository = facultyClassRepository;
         this.attendanceSessionRepository = attendanceSessionRepository;
+        this.attendanceSessionService = attendanceSessionService;
     }
 
     public AdminCallerResponse getCallerAccess(UUID adminId) {
@@ -106,7 +139,11 @@ public class AdminService {
         return AdminCallerResponse.from(admin);
     }
 
+    @Transactional
     public AdminOverviewResponse getOverview() {
+        if (attendanceSessionService != null) {
+            attendanceSessionService.closeExpiredOpenSessions();
+        }
         List<Account> accounts = accountRepository.findAll();
         long totalAccounts = accounts.size();
         long activeAccounts = accounts.stream()

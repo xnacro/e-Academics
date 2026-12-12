@@ -65,6 +65,13 @@ export function StudentLiveSessionsCard({
       await onAttendanceMarked()
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
+      if (err.message && /auto-closed|not open/i.test(err.message)) {
+        try {
+          await onAttendanceMarked()
+        } catch {
+          // keep error feedback visible
+        }
+      }
     } finally {
       setBusyId(null)
     }

@@ -2,6 +2,7 @@ package com.eacademics.server.repository;
 
 import com.eacademics.server.entity.AttendanceSession;
 import com.eacademics.server.enums.AttendanceSessionStatus;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -11,6 +12,10 @@ import org.springframework.data.repository.query.Param;
 public interface AttendanceSessionRepository extends JpaRepository<AttendanceSession, Long> {
 
     boolean existsByFacultyClassIdAndStatus(Long facultyClassId, AttendanceSessionStatus status);
+
+    List<AttendanceSession> findByFacultyClassIdAndStatus(Long facultyClassId, AttendanceSessionStatus status);
+
+    List<AttendanceSession> findByStatusAndCreatedAtLessThanEqual(AttendanceSessionStatus status, Instant cutoff);
 
     @Query("""
             SELECT DISTINCT s FROM AttendanceSession s

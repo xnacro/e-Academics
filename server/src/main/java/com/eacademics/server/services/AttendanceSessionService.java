@@ -24,6 +24,7 @@ import com.eacademics.server.enums.AttendanceSessionStatus;
 import com.eacademics.server.enums.AttendanceStatus;
 import com.eacademics.server.enums.SessionType;
 import com.eacademics.server.enums.StudentVerificationStatus;
+import com.eacademics.server.exception.AttendanceSessionExpiredException;
 import com.eacademics.server.exception.DuplicateResourceException;
 import com.eacademics.server.exception.ResourceNotFoundException;
 import com.eacademics.server.repository.AccountRepository;
@@ -38,6 +39,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -62,6 +65,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class AttendanceSessionService {
+
+    public static final Duration DEFAULT_MAX_OPEN_DURATION = Duration.ofHours(5);
 
     private static final double EARTH_RADIUS_METERS = 6_371_000.0;
     private static final int OTP_BOUND = 1_000_000;
@@ -91,6 +96,8 @@ public class AttendanceSessionService {
     private final int defaultGeofenceRadiusMeters;
     private final double maxGpsAccuracyMeters;
     private final long maxGpsFixAgeSeconds;
+    private final Duration maxOpenDuration;
+    private final Clock clock;
 
     @Autowired
     public AttendanceSessionService(
@@ -110,7 +117,53 @@ public class AttendanceSessionService {
             @Value("${app.attendance.geofence.default-lng:86.2225}") double defaultGeofenceLng,
             @Value("${app.attendance.geofence.default-radius-meters:250}") int defaultGeofenceRadiusMeters,
             @Value("${app.attendance.geofence.max-accuracy-meters:150.0}") double maxGpsAccuracyMeters,
-            @Value("${app.attendance.geofence.max-fix-age-seconds:120}") long maxGpsFixAgeSeconds) {
+            @Value("${app.attendance.geofence.max-fix-age-seconds:120}") long maxGpsFixAgeSeconds,
+            @Value("${app.attendance.session.max-open-duration:5h}") Duration maxOpenDuration) {
+        this(
+                sessionRepository,
+                recordRepository,
+                otpAttemptService,
+                facultyClassRepository,
+                enrollmentRepository,
+                timetableSlotService,
+                studentRepository,
+                facultyRepository,
+                accountRepository,
+                adminRepository,
+                otpHmacSecret,
+                defaultOtpValidityMinutes,
+                defaultGeofenceLat,
+                defaultGeofenceLng,
+                defaultGeofenceRadiusMeters,
+                maxGpsAccuracyMeters,
+                maxGpsFixAgeSeconds,
+                maxOpenDuration,
+                Clock.systemUTC());
+    }
+
+    public AttendanceSessionService(
+            AttendanceSessionRepository sessionRepository,
+            AttendanceRecordRepository recordRepository,
+            AttendanceOtpAttemptService otpAttemptService,
+            FacultyClassRepository facultyClassRepository,
+            ClassEnrollmentRepository enrollmentRepository,
+            TimetableSlotService timetableSlotService,
+            StudentRepository studentRepository,
+            FacultyRepository facultyRepository,
+            AccountRepository accountRepository,
+            AdminRepository adminRepository,
+            String otpHmacSecret,
+            int defaultOtpValidityMinutes,
+            double defaultGeofenceLat,
+            double defaultGeofenceLng,
+            int defaultGeofenceRadiusMeters,
+            double maxGpsAccuracyMeters,
+            long maxGpsFixAgeSeconds,
+            Duration maxOpenDuration,
+            Clock clock) {
+        if (maxOpenDuration == null || maxOpenDuration.isZero() || maxOpenDuration.isNegative()) {
+            throw new IllegalArgumentException("Max open session duration must be positive");
+        }
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
         this.otpAttemptService = otpAttemptService;
@@ -128,6 +181,8 @@ public class AttendanceSessionService {
         this.defaultGeofenceRadiusMeters = defaultGeofenceRadiusMeters;
         this.maxGpsAccuracyMeters = maxGpsAccuracyMeters;
         this.maxGpsFixAgeSeconds = maxGpsFixAgeSeconds;
+        this.maxOpenDuration = maxOpenDuration;
+        this.clock = Objects.requireNonNull(clock, "Clock is required");
     }
 
     public AttendanceSessionService(
@@ -164,7 +219,9 @@ public class AttendanceSessionService {
                 defaultGeofenceLng,
                 defaultGeofenceRadiusMeters,
                 maxGpsAccuracyMeters,
-                maxGpsFixAgeSeconds);
+                maxGpsFixAgeSeconds,
+                DEFAULT_MAX_OPEN_DURATION,
+                Clock.systemUTC());
     }
 
     @Transactional
@@ -172,17 +229,25 @@ public class AttendanceSessionService {
         Objects.requireNonNull(request, "StartAttendanceSessionRequest is required");
         FacultyClass facultyClass = findActiveFacultyClass(request.facultyClassId());
 
+        Instant now = clock.instant();
         if (sessionRepository.existsByFacultyClassIdAndStatus(
                 facultyClass.getId(), AttendanceSessionStatus.OPEN)) {
-            throw new DuplicateResourceException(
-                    "An OPEN attendance session already exists for this class; close it before starting another");
+            List<AttendanceSession> existingOpen = sessionRepository.findByFacultyClassIdAndStatus(
+                    facultyClass.getId(), AttendanceSessionStatus.OPEN);
+            expireStaleSessions(existingOpen, now);
+            boolean stillOpen = existingOpen.isEmpty()
+                    || existingOpen.stream().anyMatch(s -> s.getStatus() == AttendanceSessionStatus.OPEN);
+            if (stillOpen) {
+                throw new DuplicateResourceException(
+                        "An OPEN attendance session already exists for this class; close it before starting another");
+            }
         }
 
         if (!request.scheduledEnd().isAfter(request.scheduledStart())) {
             throw new IllegalArgumentException("Scheduled end time must be after start time");
         }
 
-        LocalDate sessionDate = request.sessionDate() != null ? request.sessionDate() : LocalDate.now();
+        LocalDate sessionDate = request.sessionDate() != null ? request.sessionDate() : LocalDate.now(clock);
         boolean addToRoutine = Boolean.TRUE.equals(request.addToRoutine());
         if (addToRoutine && request.sessionType() != SessionType.REGULAR) {
             throw new IllegalArgumentException("Only REGULAR classes can be saved to the weekly routine");
@@ -207,7 +272,7 @@ public class AttendanceSessionService {
 
         String rawOtp = generateSixDigitOtp();
         String otpHash = hashOtp(rawOtp);
-        Instant expiresAt = Instant.now().plus(otpMinutes, ChronoUnit.MINUTES);
+        Instant expiresAt = now.plus(otpMinutes, ChronoUnit.MINUTES);
 
         AttendanceSession session = new AttendanceSession(
                 facultyClass,
@@ -226,22 +291,26 @@ public class AttendanceSessionService {
                 radiusMeters);
 
         AttendanceSession saved = sessionRepository.saveAndFlush(session);
-        return AttendanceSessionResponse.withOtp(saved, rawOtp);
+        return AttendanceSessionResponse.withOtp(saved, rawOtp, maxOpenDuration);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = AttendanceSessionExpiredException.class)
     public AttendanceSessionResponse regenerateOtp(Long sessionId, RegenerateOtpRequest request) {
         AttendanceSession session = findSessionOrThrow(sessionId);
+        Instant now = clock.instant();
+        if (expireIfNeeded(session, now)) {
+            throw new AttendanceSessionExpiredException(buildExpiredMessage());
+        }
         int otpMinutes = resolveOtpValidityMinutes(
                 request == null ? null : request.otpValidityMinutes());
 
         String rawOtp = generateSixDigitOtp();
         String otpHash = hashOtp(rawOtp);
-        Instant expiresAt = Instant.now().plus(otpMinutes, ChronoUnit.MINUTES);
+        Instant expiresAt = now.plus(otpMinutes, ChronoUnit.MINUTES);
 
         session.regenerateOtp(otpHash, expiresAt);
         AttendanceSession saved = sessionRepository.saveAndFlush(session);
-        return AttendanceSessionResponse.withOtp(saved, rawOtp);
+        return AttendanceSessionResponse.withOtp(saved, rawOtp, maxOpenDuration);
     }
 
     @Transactional
@@ -251,13 +320,14 @@ public class AttendanceSessionService {
         if (session.getStatus() == AttendanceSessionStatus.CANCELLED) {
             throw new IllegalArgumentException("Cannot record headcount for a cancelled session");
         }
+        expireIfNeeded(session, clock.instant());
 
         Account actor = findActiveAccount(request.actorUserId(), "Actor");
         verifyFacultyOrAuthorizedCr(session, actor);
 
         session.setPhysicalHeadcount(request.physicalHeadcount());
         AttendanceSession saved = sessionRepository.saveAndFlush(session);
-        return AttendanceSessionResponse.from(saved);
+        return AttendanceSessionResponse.from(saved, maxOpenDuration);
     }
 
     @Transactional
@@ -267,7 +337,7 @@ public class AttendanceSessionService {
             session.setPhysicalHeadcount(request.physicalHeadcount());
         }
 
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         session.close(now);
 
         if (request != null && Boolean.TRUE.equals(request.markEnrolledAbsent())) {
@@ -300,15 +370,19 @@ public class AttendanceSessionService {
     @Transactional
     public AttendanceSessionResponse cancelSession(Long sessionId) {
         AttendanceSession session = findSessionOrThrow(sessionId);
-        session.cancel(Instant.now());
+        session.cancel(clock.instant());
         AttendanceSession saved = sessionRepository.saveAndFlush(session);
-        return AttendanceSessionResponse.from(saved);
+        return AttendanceSessionResponse.from(saved, maxOpenDuration);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = AttendanceSessionExpiredException.class)
     public AttendanceRecordResponse markAttendance(Long sessionId, MarkAttendanceRequest request) {
         Objects.requireNonNull(request, "MarkAttendanceRequest is required");
         AttendanceSession session = findSessionOrThrow(sessionId);
+        Instant now = clock.instant();
+        if (expireIfNeeded(session, now)) {
+            throw new AttendanceSessionExpiredException(buildExpiredMessage());
+        }
         if (session.getStatus() != AttendanceSessionStatus.OPEN) {
             throw new IllegalArgumentException("Attendance session is not open");
         }
@@ -324,7 +398,6 @@ public class AttendanceSessionService {
             throw new DuplicateResourceException("Attendance has already been recorded for this session");
         }
 
-        Instant now = Instant.now();
         if (now.isAfter(session.getOtpExpiresAt())) {
             throw new IllegalArgumentException("Attendance OTP has expired; ask faculty to regenerate OTP");
         }
@@ -397,6 +470,9 @@ public class AttendanceSessionService {
             throw new IllegalArgumentException("Cannot override attendance on a cancelled session");
         }
 
+        Instant now = clock.instant();
+        expireIfNeeded(session, now);
+
         if (request.studentId() <= 0) {
             throw new IllegalArgumentException("Student id must be a positive number");
         }
@@ -407,7 +483,6 @@ public class AttendanceSessionService {
         }
         validateStudentClassEligibility(session.getFacultyClass(), student);
 
-        Instant now = Instant.now();
         AttendanceRecord record;
         if (actorAdminId != null) {
             Admin actorAdmin = findActiveAdmin(actorAdminId);
@@ -438,6 +513,7 @@ public class AttendanceSessionService {
         return AttendanceRecordResponse.from(reloaded);
     }
 
+    @Transactional
     public List<AttendanceSessionResponse> getAllSessions(
             Long facultyClassId,
             Long facultyId,
@@ -445,30 +521,37 @@ public class AttendanceSessionService {
             LocalDate fromDate,
             LocalDate toDate) {
         List<AttendanceSession> sessions = loadSessionsScoped(facultyClassId, facultyId);
+        expireStaleSessions(sessions, clock.instant());
         return sessions.stream()
                 .filter(s -> status == null || s.getStatus() == status)
                 .filter(s -> fromDate == null || !s.getSessionDate().isBefore(fromDate))
                 .filter(s -> toDate == null || !s.getSessionDate().isAfter(toDate))
-                .map(AttendanceSessionResponse::from)
+                .map(s -> AttendanceSessionResponse.from(s, maxOpenDuration))
                 .toList();
     }
 
+    @Transactional
     public AttendanceSessionResponse getSession(Long id) {
-        return AttendanceSessionResponse.from(findSessionOrThrow(id));
+        AttendanceSession session = findSessionOrThrow(id);
+        expireIfNeeded(session, clock.instant());
+        return AttendanceSessionResponse.from(session, maxOpenDuration);
     }
 
+    @Transactional
     public List<AttendanceSessionResponse> getOpenSessionsForStudent(UUID studentUserId) {
         Student student = findActiveStudentByUserId(studentUserId);
         if (student.getVerificationStatus() == StudentVerificationStatus.REJECTED) {
             return List.of();
         }
-        return sessionRepository.findOpenSessionsForStudent(
-                        student.getId(),
-                        student.getDepartment().getId(),
-                        student.getSemester().getId(),
-                        student.getBatchLabel())
-                .stream()
-                .map(AttendanceSessionResponse::from)
+        List<AttendanceSession> openSessions = sessionRepository.findOpenSessionsForStudent(
+                student.getId(),
+                student.getDepartment().getId(),
+                student.getSemester().getId(),
+                student.getBatchLabel());
+        expireStaleSessions(openSessions, clock.instant());
+        return openSessions.stream()
+                .filter(s -> s.getStatus() == AttendanceSessionStatus.OPEN)
+                .map(s -> AttendanceSessionResponse.from(s, maxOpenDuration))
                 .toList();
     }
 
@@ -479,16 +562,19 @@ public class AttendanceSessionService {
                 .toList();
     }
 
+    @Transactional
     public SessionAttendanceSheetResponse getSessionSheet(Long sessionId) {
         return getSessionSheet(sessionId, null);
     }
 
+    @Transactional
     public SessionAttendanceSheetResponse getSessionSheet(Long sessionId, UUID requesterUserId) {
         AttendanceSession session = findSessionOrThrow(sessionId);
         FacultyClass fc = session.getFacultyClass();
         if (requesterUserId != null && !fc.getFaculty().getUser().getId().equals(requesterUserId)) {
             throw new AccessDeniedException("You can only view attendance sheets for your own classes");
         }
+        expireIfNeeded(session, clock.instant());
 
         List<AttendanceRecord> records = recordRepository.findBySessionIdWithDetails(sessionId);
         Map<Long, AttendanceRecord> recordByStudentId = new LinkedHashMap<>();
@@ -553,7 +639,7 @@ public class AttendanceSessionService {
         }
 
         return new SessionAttendanceSheetResponse(
-                AttendanceSessionResponse.from(session),
+                AttendanceSessionResponse.from(session, maxOpenDuration),
                 presentCount,
                 pendingCount,
                 absentCount,
@@ -583,9 +669,73 @@ public class AttendanceSessionService {
                 record == null ? null : record.getOverrideReason());
     }
 
+    @Transactional
     public AttendanceReconciliationResponse getReconciliation(Long sessionId) {
         AttendanceSession session = findSessionOrThrow(sessionId);
+        expireIfNeeded(session, clock.instant());
         return buildReconciliation(session);
+    }
+
+    @Transactional
+    public int closeExpiredOpenSessions() {
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(maxOpenDuration);
+        List<AttendanceSession> expired = sessionRepository.findByStatusAndCreatedAtLessThanEqual(
+                AttendanceSessionStatus.OPEN, cutoff);
+        return expireStaleSessions(expired, now);
+    }
+
+    public Duration getMaxOpenDuration() {
+        return maxOpenDuration;
+    }
+
+    public boolean isSessionExpired(AttendanceSession session, Instant now) {
+        if (session == null || session.getStatus() != AttendanceSessionStatus.OPEN) {
+            return false;
+        }
+        Instant createdAt = session.getCreatedAt();
+        if (createdAt == null) {
+            return false;
+        }
+        return !now.isBefore(createdAt.plus(maxOpenDuration));
+    }
+
+    private Instant effectiveAutoCloseAt(AttendanceSession session, Instant now) {
+        Instant deadline = session.getCreatedAt().plus(maxOpenDuration);
+        return deadline.isAfter(now) ? now : deadline;
+    }
+
+    private boolean expireIfNeeded(AttendanceSession session, Instant now) {
+        if (!isSessionExpired(session, now)) {
+            return false;
+        }
+        session.close(effectiveAutoCloseAt(session, now));
+        sessionRepository.saveAndFlush(session);
+        return true;
+    }
+
+    private int expireStaleSessions(List<AttendanceSession> sessions, Instant now) {
+        int closedCount = 0;
+        for (AttendanceSession session : sessions) {
+            if (expireIfNeeded(session, now)) {
+                closedCount++;
+            }
+        }
+        return closedCount;
+    }
+
+    private String buildExpiredMessage() {
+        long totalMinutes = maxOpenDuration.toMinutes();
+        String limitLabel;
+        if (totalMinutes > 0 && totalMinutes % 60 == 0) {
+            long hours = totalMinutes / 60;
+            limitLabel = hours + "-hour";
+        } else if (totalMinutes > 0) {
+            limitLabel = totalMinutes + "-minute";
+        } else {
+            limitLabel = maxOpenDuration.toSeconds() + "-second";
+        }
+        return "Attendance session auto-closed after exceeding the " + limitLabel + " open limit";
     }
 
     public List<AttendanceRecordResponse> getStudentHistory(UUID studentUserId) {
@@ -642,12 +792,18 @@ public class AttendanceSessionService {
                 .toList();
     }
 
+    @Transactional
     public String exportAttendanceCsv(
             Long facultyClassId,
             Long facultyId,
             LocalDate fromDate,
             LocalDate toDate) {
         List<AttendanceRecord> records = loadReportRecords(facultyClassId, facultyId, fromDate, toDate);
+        List<AttendanceSession> distinctSessions = records.stream()
+                .map(AttendanceRecord::getSession)
+                .distinct()
+                .toList();
+        expireStaleSessions(distinctSessions, clock.instant());
         StringBuilder csv = new StringBuilder();
         csv.append('\uFEFF');
         csv.append(String.join(",",
@@ -725,7 +881,7 @@ public class AttendanceSessionService {
         Long variance = headcount == null ? null : headcount - (present + pending + manual);
 
         return new AttendanceReconciliationResponse(
-                AttendanceSessionResponse.from(session),
+                AttendanceSessionResponse.from(session, maxOpenDuration),
                 present,
                 pending,
                 manual,

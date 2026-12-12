@@ -8,6 +8,7 @@ import com.eacademics.server.entity.TimetableSlot;
 import com.eacademics.server.enums.AttendanceSessionStatus;
 import com.eacademics.server.enums.SessionType;
 import com.eacademics.server.enums.SubjectType;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -49,14 +50,26 @@ public record AttendanceSessionResponse(
         int geofenceRadiusMeters,
         AttendanceSessionStatus status,
         Instant closedAt,
+        Instant autoCloseAt,
         Instant createdAt,
         Instant updatedAt) {
 
     public static AttendanceSessionResponse from(AttendanceSession session) {
-        return withOtp(session, null);
+        return withOtp(session, null, null);
+    }
+
+    public static AttendanceSessionResponse from(AttendanceSession session, Duration maxOpenDuration) {
+        return withOtp(session, null, maxOpenDuration);
     }
 
     public static AttendanceSessionResponse withOtp(AttendanceSession session, String generatedOtp) {
+        return withOtp(session, generatedOtp, null);
+    }
+
+    public static AttendanceSessionResponse withOtp(
+            AttendanceSession session,
+            String generatedOtp,
+            Duration maxOpenDuration) {
         Objects.requireNonNull(session, "session");
         FacultyClass facultyClass = session.getFacultyClass();
         Faculty faculty = facultyClass.getFaculty();
@@ -69,6 +82,13 @@ public record AttendanceSessionResponse(
                 .toList();
 
         String modeLabel = session.getSessionType() == SessionType.REGULAR ? "Normal (Regular)" : "Extra";
+        Instant autoCloseAt = (session.getStatus() == AttendanceSessionStatus.OPEN
+                && session.getCreatedAt() != null
+                && maxOpenDuration != null
+                && !maxOpenDuration.isZero()
+                && !maxOpenDuration.isNegative())
+                        ? session.getCreatedAt().plus(maxOpenDuration)
+                        : null;
 
         return new AttendanceSessionResponse(
                 session.getId(),
@@ -103,6 +123,7 @@ public record AttendanceSessionResponse(
                 session.getGeofenceRadiusMeters(),
                 session.getStatus(),
                 session.getClosedAt(),
+                autoCloseAt,
                 session.getCreatedAt(),
                 session.getUpdatedAt());
     }

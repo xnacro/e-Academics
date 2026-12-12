@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.eacademics.server.dto.AttendanceRecordResponse;
 import com.eacademics.server.dto.AttendanceSessionResponse;
 import com.eacademics.server.dto.MarkAttendanceRequest;
+import com.eacademics.server.dto.RegenerateOtpRequest;
 import com.eacademics.server.dto.SessionAttendanceSheetResponse;
 import com.eacademics.server.dto.StartAttendanceSessionRequest;
 import com.eacademics.server.dto.VerifyStudentRequest;
@@ -20,11 +21,14 @@ import com.eacademics.server.entity.FacultyClass;
 import com.eacademics.server.entity.Semester;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.TimetableSlot;
+import com.eacademics.server.enums.AttendanceSessionStatus;
 import com.eacademics.server.enums.AttendanceStatus;
 import com.eacademics.server.enums.FacultyVerificationStatus;
 import com.eacademics.server.enums.SessionType;
 import com.eacademics.server.enums.StudentVerificationStatus;
 import com.eacademics.server.enums.SubjectType;
+import com.eacademics.server.exception.AttendanceSessionExpiredException;
+import com.eacademics.server.exception.DuplicateResourceException;
 import com.eacademics.server.repository.AccountRepository;
 import com.eacademics.server.repository.AttendanceRecordRepository;
 import com.eacademics.server.repository.AttendanceSessionRepository;
@@ -39,10 +43,13 @@ import com.eacademics.server.services.AttendanceOtpAttemptService;
 import com.eacademics.server.services.AttendanceSessionService;
 import com.eacademics.server.services.StudentService;
 import com.eacademics.server.services.TimetableSlotService;
+import java.time.Clock;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -445,6 +452,154 @@ class AttendanceWorkflowTests {
 
         assertThrows(AccessDeniedException.class,
                 () -> attendanceSessionService.getSessionSheet(88L, UUID.randomUUID()));
+    }
+
+    private AttendanceSessionService createCappedService(Instant fixedNow, Duration cap) {
+        return new AttendanceSessionService(
+                sessionRepository,
+                recordRepository,
+                otpAttemptService,
+                facultyClassRepository,
+                enrollmentRepository,
+                timetableSlotService,
+                studentRepository,
+                facultyRepository,
+                accountRepository,
+                null,
+                "unit-test-attendance-hmac-secret-key-2026",
+                5,
+                24.9225,
+                86.2225,
+                250,
+                150.0,
+                120L,
+                cap,
+                Clock.fixed(fixedNow, ZoneOffset.UTC));
+    }
+
+    private AttendanceSession buildOpenSession(Long id, FacultyClass fc, Instant createdAt) {
+        AttendanceSession session = new AttendanceSession(
+                fc, null, LocalDate.of(2026, 12, 12), LocalTime.of(1, 0), LocalTime.of(2, 0),
+                SessionType.REGULAR, "204", null, null, "salt:hash",
+                createdAt.plus(Duration.ofMinutes(5)), 24.9225, 86.2225, 250);
+        ReflectionTestUtils.setField(session, "id", id);
+        ReflectionTestUtils.setField(session, "createdAt", createdAt);
+        return session;
+    }
+
+    @Test
+    void openSessionExceedingFiveHourCapAutoClosesOnStudentFetchAndAllowsNewSessionStart() {
+        Instant fixedNow = Instant.parse("2026-12-12T10:35:00Z");
+        AttendanceSessionService cappedService = createCappedService(fixedNow, Duration.ofHours(5));
+
+        FacultyClass fc = buildSampleFacultyClass(10L, 1L, true);
+        Instant staleCreatedAt = fixedNow.minus(Duration.ofHours(5).plusMinutes(1));
+        AttendanceSession staleSession = buildOpenSession(201L, fc, staleCreatedAt);
+
+        Instant freshCreatedAt = fixedNow.minus(Duration.ofHours(1));
+        AttendanceSession freshSession = buildOpenSession(202L, fc, freshCreatedAt);
+
+        UUID studentUserId = UUID.randomUUID();
+        Student student = buildSampleStudent(30L, studentUserId, 1L, 1L, "2025-2029",
+                StudentVerificationStatus.VERIFIED);
+        when(studentRepository.findByUserIdWithDetails(studentUserId)).thenReturn(Optional.of(student));
+        when(sessionRepository.findOpenSessionsForStudent(30L, 1L, 1L, "2025-2029"))
+                .thenReturn(List.of(staleSession, freshSession));
+        when(sessionRepository.saveAndFlush(any(AttendanceSession.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        List<AttendanceSessionResponse> visible = cappedService.getOpenSessionsForStudent(studentUserId);
+
+        assertEquals(1, visible.size());
+        assertEquals(202L, visible.getFirst().id());
+        assertEquals(freshCreatedAt.plus(Duration.ofHours(5)), visible.getFirst().autoCloseAt());
+        assertEquals(AttendanceSessionStatus.CLOSED, staleSession.getStatus());
+        assertEquals(staleCreatedAt.plus(Duration.ofHours(5)), staleSession.getClosedAt());
+        assertEquals(AttendanceSessionStatus.OPEN, freshSession.getStatus());
+
+        AttendanceSession expiredClassSession = buildOpenSession(203L, fc, staleCreatedAt);
+        when(facultyClassRepository.findByIdWithDetails(10L)).thenReturn(Optional.of(fc));
+        when(sessionRepository.existsByFacultyClassIdAndStatus(10L, AttendanceSessionStatus.OPEN)).thenReturn(true);
+        when(sessionRepository.findByFacultyClassIdAndStatus(10L, AttendanceSessionStatus.OPEN))
+                .thenReturn(List.of(expiredClassSession));
+
+        AttendanceSessionResponse restarted = cappedService.startSession(new StartAttendanceSessionRequest(
+                10L, LocalDate.of(2026, 12, 12), LocalTime.of(10, 30), LocalTime.of(11, 30),
+                SessionType.REGULAR, false, "204", null, null, 5, null, null, null));
+
+        assertEquals(AttendanceSessionStatus.CLOSED, expiredClassSession.getStatus());
+        assertEquals(AttendanceSessionStatus.OPEN, restarted.status());
+
+        when(sessionRepository.findByFacultyClassIdAndStatus(10L, AttendanceSessionStatus.OPEN))
+                .thenReturn(List.of(freshSession));
+        assertThrows(DuplicateResourceException.class, () -> cappedService.startSession(
+                new StartAttendanceSessionRequest(
+                        10L, LocalDate.of(2026, 12, 12), LocalTime.of(10, 30), LocalTime.of(11, 30),
+                        SessionType.REGULAR, false, "204", null, null, 5, null, null, null)));
+    }
+
+    @Test
+    void markAttendanceAndRegenerateOtpAutoCloseExpiredSessionAndSweepWorks() {
+        Instant fixedNow = Instant.parse("2026-12-12T10:35:00Z");
+        AttendanceSessionService cappedService = createCappedService(fixedNow, Duration.ofHours(5));
+
+        FacultyClass fc = buildSampleFacultyClass(10L, 1L, true);
+        Instant createdAt = fixedNow.minus(Duration.ofHours(6));
+        AttendanceSession staleForMark = buildOpenSession(301L, fc, createdAt);
+
+        when(sessionRepository.findByIdWithDetails(301L)).thenReturn(Optional.of(staleForMark));
+        when(sessionRepository.saveAndFlush(any(AttendanceSession.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AttendanceSessionExpiredException markEx = assertThrows(
+                AttendanceSessionExpiredException.class,
+                () -> cappedService.markAttendance(301L, new MarkAttendanceRequest(
+                        UUID.randomUUID(), "123456", 24.9225, 86.2225, 10.0, fixedNow)));
+        assertTrue(markEx.getMessage().contains("5-hour"));
+        assertEquals(AttendanceSessionStatus.CLOSED, staleForMark.getStatus());
+        assertEquals(createdAt.plus(Duration.ofHours(5)), staleForMark.getClosedAt());
+
+        AttendanceSession staleForOtp = buildOpenSession(302L, fc, createdAt);
+        when(sessionRepository.findByIdWithDetails(302L)).thenReturn(Optional.of(staleForOtp));
+
+        assertThrows(AttendanceSessionExpiredException.class,
+                () -> cappedService.regenerateOtp(302L, new RegenerateOtpRequest(5)));
+        assertEquals(AttendanceSessionStatus.CLOSED, staleForOtp.getStatus());
+
+        AttendanceSession staleForSweep = buildOpenSession(303L, fc, createdAt);
+        when(sessionRepository.findByStatusAndCreatedAtLessThanEqual(
+                AttendanceSessionStatus.OPEN, fixedNow.minus(Duration.ofHours(5))))
+                .thenReturn(List.of(staleForSweep));
+
+        assertEquals(1, cappedService.closeExpiredOpenSessions());
+        assertEquals(AttendanceSessionStatus.CLOSED, staleForSweep.getStatus());
+        assertEquals(createdAt.plus(Duration.ofHours(5)), staleForSweep.getClosedAt());
+
+        assertThrows(IllegalArgumentException.class, () -> createCappedService(fixedNow, Duration.ZERO));
+    }
+
+    @Test
+    void getAllSessionsExpiresStaleOpenSessionsBeforeStatusFiltering() {
+        Instant fixedNow = Instant.parse("2026-12-12T10:35:00Z");
+        AttendanceSessionService cappedService = createCappedService(fixedNow, Duration.ofHours(5));
+
+        FacultyClass fc = buildSampleFacultyClass(10L, 1L, true);
+        Instant staleCreatedAt = fixedNow.minus(Duration.ofHours(5));
+        AttendanceSession boundaryExpired = buildOpenSession(401L, fc, staleCreatedAt);
+        AttendanceSession activeSession = buildOpenSession(402L, fc, fixedNow.minus(Duration.ofHours(2)));
+
+        when(sessionRepository.findAllWithDetails()).thenReturn(List.of(boundaryExpired, activeSession));
+        when(sessionRepository.saveAndFlush(any(AttendanceSession.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        List<AttendanceSessionResponse> openOnly = cappedService.getAllSessions(
+                null, null, AttendanceSessionStatus.OPEN, null, null);
+        assertEquals(1, openOnly.size());
+        assertEquals(402L, openOnly.getFirst().id());
+        assertEquals(AttendanceSessionStatus.CLOSED, boundaryExpired.getStatus());
+
+        List<AttendanceSessionResponse> closedOnly = cappedService.getAllSessions(
+                null, null, AttendanceSessionStatus.CLOSED, null, null);
+        assertEquals(1, closedOnly.size());
+        assertEquals(401L, closedOnly.getFirst().id());
+        assertNull(closedOnly.getFirst().autoCloseAt());
     }
 
     private FacultyClass buildSampleFacultyClass(Long classId, Long deptId, boolean openToDepartments) {

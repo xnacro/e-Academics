@@ -301,6 +301,17 @@ export function FacultyLivePanel({
     setReconciliation(recSummary)
   }
 
+  async function handleSessionActionError(err) {
+    setFeedback({ type: 'error', message: err.message })
+    if (err.message && /auto-closed|not open|only an open/i.test(err.message)) {
+      try {
+        await onReload()
+      } catch {
+        // keep error feedback visible
+      }
+    }
+  }
+
   async function handleStartSession(event) {
     event.preventDefault()
     if (busyKey || !effectiveClassId) return
@@ -351,7 +362,7 @@ export function FacultyLivePanel({
       setFeedback({ type: 'success', message: `New OTP generated: ${updated.generatedOtp}` })
       await onReload()
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message })
+      await handleSessionActionError(err)
     } finally {
       setBusyKey('')
     }
@@ -367,7 +378,7 @@ export function FacultyLivePanel({
       await onReload()
       setFeedback({ type: 'success', message: `Headcount saved (${headcountInput}).` })
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message })
+      await handleSessionActionError(err)
     } finally {
       setBusyKey('')
     }
@@ -389,7 +400,7 @@ export function FacultyLivePanel({
       setHeadcountInput('')
       await onReload()
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message })
+      await handleSessionActionError(err)
     } finally {
       setBusyKey('')
     }
@@ -403,7 +414,7 @@ export function FacultyLivePanel({
       setFeedback({ type: 'success', message: 'Attendance session cancelled.' })
       await onReload()
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message })
+      await handleSessionActionError(err)
     } finally {
       setBusyKey('')
     }
@@ -441,7 +452,7 @@ export function FacultyLivePanel({
       await refreshActiveSession(sessionId)
       await onReload()
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message })
+      await handleSessionActionError(err)
     } finally {
       setBusyKey('')
     }
@@ -479,6 +490,19 @@ export function FacultyLivePanel({
                   <span className="campus-meta-chip">
                     <Icon name="book" />
                     {activeSession.topicCovered}
+                  </span>
+                )}
+                {activeSession.autoCloseAt && (
+                  <span
+                    className="campus-meta-chip"
+                    title="Unclosed sessions automatically close after the 5-hour upper limit"
+                  >
+                    <Icon name="shieldCheck" />
+                    Auto-closes{' '}
+                    {new Date(activeSession.autoCloseAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                   </span>
                 )}
               </div>
