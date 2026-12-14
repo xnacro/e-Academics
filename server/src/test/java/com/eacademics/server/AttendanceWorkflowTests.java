@@ -8,6 +8,8 @@ import com.eacademics.server.dto.AttendanceRecordResponse;
 import com.eacademics.server.dto.AttendanceSessionResponse;
 import com.eacademics.server.dto.ClassAttendanceReportResponse;
 import com.eacademics.server.dto.MarkAttendanceRequest;
+import com.eacademics.server.dto.OverrideAttendanceRequest;
+import com.eacademics.server.dto.RecordHeadcountRequest;
 import com.eacademics.server.dto.RegenerateOtpRequest;
 import com.eacademics.server.dto.SessionAttendanceSheetResponse;
 import com.eacademics.server.dto.StartAttendanceSessionRequest;
@@ -928,5 +930,102 @@ class AttendanceWorkflowTests {
         assertEquals(3L, overCount.manualOverrideCount());
         assertEquals(10, overCount.physicalHeadcount());
         assertEquals(3L, overCount.headcountVariance());
+    }
+
+    @Test
+    void overrideAndVerifyRejectClientAdminOverrideBypassAndEnforceOwnership() {
+        StudentService studentService = new StudentService(
+                studentRepository,
+                verificationLogRepository,
+                recordRepository,
+                accountRepository,
+                departmentRepository,
+                semesterRepository,
+                facultyRepository);
+
+        UUID nonFacultyId = UUID.randomUUID();
+        Account nonFaculty = mock(Account.class);
+        when(nonFaculty.getId()).thenReturn(nonFacultyId);
+        when(nonFaculty.getAccountStatus()).thenReturn(Account.Status.ACTIVE);
+
+        UUID studentUserId = UUID.randomUUID();
+        Account studentUser = mock(Account.class);
+        when(studentUser.getId()).thenReturn(studentUserId);
+
+        Student student = mock(Student.class);
+        when(student.getUser()).thenReturn(studentUser);
+        when(student.getVerificationStatus()).thenReturn(StudentVerificationStatus.PENDING);
+
+        when(studentRepository.findByIdWithDetails(42L)).thenReturn(Optional.of(student));
+        when(accountRepository.findById(nonFacultyId)).thenReturn(Optional.of(nonFaculty));
+        when(facultyRepository.existsByUserIdAndActiveTrueAndVerificationStatus(
+                nonFacultyId, FacultyVerificationStatus.VERIFIED)).thenReturn(false);
+
+        assertThrows(AccessDeniedException.class, () -> studentService.verifyOrReject(
+                42L, new VerifyStudentRequest(nonFacultyId, true, "Bypass attempt", true), null, nonFacultyId));
+        assertThrows(AccessDeniedException.class, () -> studentService.verifyOrReject(
+                42L, new VerifyStudentRequest(UUID.randomUUID(), true, "Spoof attempt", false), null, nonFacultyId));
+
+        FacultyClass fc = buildSampleFacultyClass(15L, 1L, true);
+        AttendanceSession session = buildOpenSession(700L, fc, Instant.now().minusSeconds(60));
+        UUID otherFacultyUserId = UUID.randomUUID();
+        Account otherFaculty = mock(Account.class);
+        lenient().when(otherFaculty.getId()).thenReturn(otherFacultyUserId);
+        lenient().when(otherFaculty.getAccountStatus()).thenReturn(Account.Status.ACTIVE);
+
+        Student eligibleStudent = buildSampleStudent(25L, UUID.randomUUID(), 1L, 1L, "2025-2029",
+                StudentVerificationStatus.VERIFIED);
+
+        when(sessionRepository.findByIdWithDetails(700L)).thenReturn(Optional.of(session));
+        when(studentRepository.findByIdWithDetails(25L)).thenReturn(Optional.of(eligibleStudent));
+        when(accountRepository.findById(otherFacultyUserId)).thenReturn(Optional.of(otherFaculty));
+
+        assertThrows(AccessDeniedException.class, () -> attendanceSessionService.overrideAttendance(
+                700L,
+                new OverrideAttendanceRequest(otherFacultyUserId, 25L, AttendanceStatus.PRESENT, "Bypass", true),
+                null,
+                otherFacultyUserId));
+        assertThrows(AccessDeniedException.class, () -> attendanceSessionService.overrideAttendance(
+                700L,
+                new OverrideAttendanceRequest(
+                        fc.getFaculty().getUser().getId(), 25L, AttendanceStatus.PRESENT, "Spoof", false),
+                null,
+                otherFacultyUserId));
+        assertThrows(AccessDeniedException.class, () -> attendanceSessionService.recordHeadcount(
+                700L,
+                new RecordHeadcountRequest(fc.getFaculty().getUser().getId(), 20),
+                otherFacultyUserId));
+        assertThrows(AccessDeniedException.class,
+                () -> attendanceSessionService.cancelSession(700L, otherFacultyUserId));
+        assertThrows(AccessDeniedException.class,
+                () -> attendanceSessionService.getReconciliation(700L, otherFacultyUserId));
+
+        when(facultyClassRepository.findByIdWithDetails(15L)).thenReturn(Optional.of(fc));
+        assertThrows(AccessDeniedException.class, () -> attendanceSessionService.startSession(
+                new StartAttendanceSessionRequest(
+                        15L, LocalDate.of(2026, 12, 12), LocalTime.of(10, 0), LocalTime.of(11, 0),
+                        SessionType.REGULAR, false, "204", null, null, 5, null, null, null),
+                otherFacultyUserId));
+    }
+
+    @Test
+    void startSessionProceedsWhenConcurrentCloseClearsOpenList() {
+        FacultyClass fc = buildSampleFacultyClass(16L, 1L, true);
+        when(facultyClassRepository.findByIdWithDetails(16L)).thenReturn(Optional.of(fc));
+        when(sessionRepository.existsByFacultyClassIdAndStatus(16L, AttendanceSessionStatus.OPEN)).thenReturn(true);
+        when(sessionRepository.findByFacultyClassIdAndStatus(16L, AttendanceSessionStatus.OPEN)).thenReturn(List.of());
+        when(sessionRepository.saveAndFlush(any(AttendanceSession.class))).thenAnswer(inv -> {
+            AttendanceSession s = inv.getArgument(0);
+            ReflectionTestUtils.setField(s, "id", 701L);
+            return s;
+        });
+
+        AttendanceSessionResponse created = attendanceSessionService.startSession(
+                new StartAttendanceSessionRequest(
+                        16L, LocalDate.of(2026, 12, 12), LocalTime.of(10, 0), LocalTime.of(11, 0),
+                        SessionType.REGULAR, false, "204", null, null, 5, null, null, null),
+                fc.getFaculty().getUser().getId());
+
+        assertEquals(701L, created.id());
     }
 }

@@ -82,7 +82,8 @@ public class StudentController {
             @Valid @RequestBody VerifyStudentRequest request,
             @AuthenticationPrincipal Jwt jwt) {
         UUID actorAdminId = extractAdminIdIfPresent(jwt);
-        return studentService.verifyOrReject(id, request, actorAdminId);
+        UUID requesterUserId = SecurityConfig.extractCampusRequesterIfNotAdmin(jwt);
+        return studentService.verifyOrReject(id, request, actorAdminId, requesterUserId);
     }
 
     private static UUID extractAdminIdIfPresent(Jwt jwt) {

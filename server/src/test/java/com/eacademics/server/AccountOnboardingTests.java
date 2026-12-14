@@ -199,4 +199,20 @@ class AccountOnboardingTests {
         assertEquals(HttpStatus.CONFLICT, conflict.status());
         assertEquals("EMAIL_IN_USE", conflict.code());
     }
+
+    @Test
+    void googleSignInTruncatesOverlongDisplayNameSafely() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String overlongName = "A".repeat(175);
+
+        Account account = authService.signInWithGoogle(
+                "https://accounts.google.com",
+                "sub-long-" + suffix,
+                "long." + suffix + "@example.com",
+                true,
+                overlongName,
+                null);
+
+        assertEquals(150, account.getDisplayName().length());
+    }
 }

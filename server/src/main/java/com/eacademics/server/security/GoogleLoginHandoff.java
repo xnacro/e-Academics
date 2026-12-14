@@ -50,16 +50,16 @@ public class GoogleLoginHandoff implements AuthenticationSuccessHandler {
         if (oauthSession != null) {
             oauthSession.invalidate();
         }
-        Account account;
+        String token;
         try {
-            account = authService.signInWithGoogle(google.getIdToken().getIssuer().toString(),
+            Account account = authService.signInWithGoogle(google.getIdToken().getIssuer().toString(),
                     google.getSubject(), google.getEmail(), Boolean.TRUE.equals(google.getEmailVerified()),
                     google.getFullName(), google.getPicture());
+            token = jwtTokens.issueAccessToken(account);
         } catch (SecurityException denied) {
             response.sendError(HttpServletResponse.SC_FORBIDDEN);
             return;
         }
-        String token = jwtTokens.issueAccessToken(account);
         Instant now = Instant.now();
         pendingCodes.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().deadline()));
         if (pendingCodes.size() >= MAX_PENDING) {

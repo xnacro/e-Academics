@@ -321,6 +321,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/attendance-sessions/*/mark").hasRole("USER")
                         .requestMatchers(HttpMethod.POST, "/api/attendance-sessions/**")
                                 .hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.PATCH, "/api/attendance-sessions/*/headcount")
+                                .hasAnyRole("ADMIN", "FACULTY", "CR")
                         .requestMatchers(HttpMethod.PATCH, "/api/attendance-sessions/**")
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.GET,

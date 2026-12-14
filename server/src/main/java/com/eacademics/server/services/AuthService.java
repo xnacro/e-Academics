@@ -57,6 +57,7 @@ public class AuthService {
     public Account signInWithGoogle(String issuer, String subject, String email, boolean emailVerified,
                                     String displayName, String avatarUrl) {
         String normalizedEmail = normalizeOptionalEmail(email);
+        String safeDisplayName = normalizeProviderDisplayName(displayName);
         // Serialize callbacks for both the Google subject and normalized email until commit
         // so concurrent Google logins or email signups cannot race into duplicate accounts.
         jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))",
@@ -85,20 +86,20 @@ public class AuthService {
                 requireActive(account);
                 account.markEmailVerified();
                 if ((account.getDisplayName() == null || account.getDisplayName().isBlank())
-                        && displayName != null && !displayName.isBlank()) {
-                    account.updateDisplayDetails(displayName.strip(), account.getUsername());
+                        && safeDisplayName != null) {
+                    account.updateDisplayDetails(safeDisplayName, account.getUsername());
                 }
                 profileRepository.findById(account.getId())
                         .ifPresent(profile -> profile.updateAvatarFromProvider(avatarUrl));
             } else {
-                account = provisionAccount(Account.fromGoogle(normalizedEmail, emailVerified, displayName), avatarUrl);
+                account = provisionAccount(Account.fromGoogle(normalizedEmail, emailVerified, safeDisplayName), avatarUrl);
             }
             identity = new Identity(account, "google", issuer, subject);
         }
 
         Instant now = Instant.now();
         identity.recordAuthentication(now, normalizedEmail != null ? normalizedEmail : email,
-                emailVerified, displayName, avatarUrl);
+                emailVerified, safeDisplayName, avatarUrl);
         identityRepository.save(identity);
         account.recordLogin(now);
         return account;
@@ -110,6 +111,20 @@ public class AuthService {
         }
         String trimmed = email.strip().toLowerCase(Locale.ROOT);
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String normalizeProviderDisplayName(String displayName) {
+        if (displayName == null) {
+            return null;
+        }
+        String trimmed = displayName.strip();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.codePointCount(0, trimmed.length()) > 150) {
+            return trimmed.substring(0, trimmed.offsetByCodePoints(0, 150));
+        }
+        return trimmed;
     }
 
     /** Call with issuer and subject from a validated Google ID token. */

@@ -19,6 +19,7 @@ import com.eacademics.server.entity.AttendanceRecord;
 import com.eacademics.server.entity.AttendanceSession;
 import com.eacademics.server.entity.ClassEnrollment;
 import com.eacademics.server.entity.Department;
+import com.eacademics.server.entity.Faculty;
 import com.eacademics.server.entity.FacultyClass;
 import com.eacademics.server.entity.Student;
 import com.eacademics.server.entity.TimetableSlot;
@@ -232,8 +233,16 @@ public class AttendanceSessionService {
 
     @Transactional
     public AttendanceSessionResponse startSession(StartAttendanceSessionRequest request) {
+        return startSession(request, null);
+    }
+
+    @Transactional
+    public AttendanceSessionResponse startSession(StartAttendanceSessionRequest request, UUID requesterUserId) {
         Objects.requireNonNull(request, "StartAttendanceSessionRequest is required");
         FacultyClass facultyClass = findActiveFacultyClass(request.facultyClassId());
+        if (requesterUserId != null && !facultyClass.getFaculty().getUser().getId().equals(requesterUserId)) {
+            throw new AccessDeniedException("You can only start attendance sessions for your own classes");
+        }
 
         Instant now = clock.instant();
         if (sessionRepository.existsByFacultyClassIdAndStatus(
@@ -241,8 +250,8 @@ public class AttendanceSessionService {
             List<AttendanceSession> existingOpen = sessionRepository.findByFacultyClassIdAndStatus(
                     facultyClass.getId(), AttendanceSessionStatus.OPEN);
             expireStaleSessions(existingOpen, now);
-            boolean stillOpen = existingOpen.isEmpty()
-                    || existingOpen.stream().anyMatch(s -> s.getStatus() == AttendanceSessionStatus.OPEN);
+            boolean stillOpen = existingOpen.stream()
+                    .anyMatch(s -> s.getStatus() == AttendanceSessionStatus.OPEN);
             if (stillOpen) {
                 throw new DuplicateResourceException(
                         "An OPEN attendance session already exists for this class; close it before starting another");
@@ -302,7 +311,16 @@ public class AttendanceSessionService {
 
     @Transactional(noRollbackFor = AttendanceSessionExpiredException.class)
     public AttendanceSessionResponse regenerateOtp(Long sessionId, RegenerateOtpRequest request) {
+        return regenerateOtp(sessionId, request, null);
+    }
+
+    @Transactional(noRollbackFor = AttendanceSessionExpiredException.class)
+    public AttendanceSessionResponse regenerateOtp(
+            Long sessionId,
+            RegenerateOtpRequest request,
+            UUID requesterUserId) {
         AttendanceSession session = findSessionOrThrow(sessionId);
+        verifySessionOwnerIfCampus(session, requesterUserId, "regenerate OTP");
         Instant now = clock.instant();
         if (expireIfNeeded(session, now)) {
             throw new AttendanceSessionExpiredException(buildExpiredMessage());
@@ -321,14 +339,28 @@ public class AttendanceSessionService {
 
     @Transactional
     public AttendanceSessionResponse recordHeadcount(Long sessionId, RecordHeadcountRequest request) {
+        return recordHeadcount(sessionId, request, null);
+    }
+
+    @Transactional
+    public AttendanceSessionResponse recordHeadcount(
+            Long sessionId,
+            RecordHeadcountRequest request,
+            UUID requesterUserId) {
         Objects.requireNonNull(request, "RecordHeadcountRequest is required");
+        if (requesterUserId != null
+                && request.actorUserId() != null
+                && !requesterUserId.equals(request.actorUserId())) {
+            throw new AccessDeniedException("You cannot record headcount on behalf of another user");
+        }
         AttendanceSession session = findSessionOrThrow(sessionId);
         if (session.getStatus() == AttendanceSessionStatus.CANCELLED) {
             throw new IllegalArgumentException("Cannot record headcount for a cancelled session");
         }
         expireIfNeeded(session, clock.instant());
 
-        Account actor = findActiveAccount(request.actorUserId(), "Actor");
+        UUID effectiveActorId = requesterUserId != null ? requesterUserId : request.actorUserId();
+        Account actor = findActiveAccount(effectiveActorId, "Actor");
         verifyFacultyOrAuthorizedCr(session, actor);
 
         session.setPhysicalHeadcount(request.physicalHeadcount());
@@ -338,7 +370,22 @@ public class AttendanceSessionService {
 
     @Transactional
     public AttendanceReconciliationResponse closeSession(Long sessionId, CloseAttendanceSessionRequest request) {
+        return closeSession(sessionId, request, null);
+    }
+
+    @Transactional
+    public AttendanceReconciliationResponse closeSession(
+            Long sessionId,
+            CloseAttendanceSessionRequest request,
+            UUID requesterUserId) {
+        if (requesterUserId != null
+                && request != null
+                && request.closedByUserId() != null
+                && !requesterUserId.equals(request.closedByUserId())) {
+            throw new AccessDeniedException("You cannot close a session on behalf of another user");
+        }
         AttendanceSession session = findSessionOrThrow(sessionId);
+        verifySessionOwnerIfCampus(session, requesterUserId, "close sessions");
         if (request != null && request.physicalHeadcount() != null) {
             session.setPhysicalHeadcount(request.physicalHeadcount());
         }
@@ -347,7 +394,8 @@ public class AttendanceSessionService {
         session.close(now);
 
         if (request != null && Boolean.TRUE.equals(request.markEnrolledAbsent())) {
-            Account actor = resolveClosingActor(session, request.closedByUserId());
+            UUID closingActorId = requesterUserId != null ? requesterUserId : request.closedByUserId();
+            Account actor = resolveClosingActor(session, closingActorId);
             List<ClassEnrollment> enrollments = enrollmentRepository.findByFacultyClassIdWithDetails(
                     session.getFacultyClass().getId());
             Set<Long> markedStudentIds = recordRepository.findBySessionIdWithDetails(sessionId).stream()
@@ -375,7 +423,13 @@ public class AttendanceSessionService {
 
     @Transactional
     public AttendanceSessionResponse cancelSession(Long sessionId) {
+        return cancelSession(sessionId, null);
+    }
+
+    @Transactional
+    public AttendanceSessionResponse cancelSession(Long sessionId, UUID requesterUserId) {
         AttendanceSession session = findSessionOrThrow(sessionId);
+        verifySessionOwnerIfCampus(session, requesterUserId, "cancel sessions");
         session.cancel(clock.instant());
         AttendanceSession saved = sessionRepository.saveAndFlush(session);
         return AttendanceSessionResponse.from(saved, maxOpenDuration);
@@ -470,7 +524,22 @@ public class AttendanceSessionService {
             Long sessionId,
             OverrideAttendanceRequest request,
             UUID actorAdminId) {
+        return overrideAttendance(sessionId, request, actorAdminId, null);
+    }
+
+    @Transactional
+    public AttendanceRecordResponse overrideAttendance(
+            Long sessionId,
+            OverrideAttendanceRequest request,
+            UUID actorAdminId,
+            UUID requesterUserId) {
         Objects.requireNonNull(request, "OverrideAttendanceRequest is required");
+        if (actorAdminId == null
+                && requesterUserId != null
+                && request.actorUserId() != null
+                && !requesterUserId.equals(request.actorUserId())) {
+            throw new AccessDeniedException("You cannot override attendance on behalf of another user");
+        }
         AttendanceSession session = findSessionOrThrow(sessionId);
         if (session.getStatus() == AttendanceSessionStatus.CANCELLED) {
             throw new IllegalArgumentException("Cannot override attendance on a cancelled session");
@@ -500,11 +569,12 @@ public class AttendanceSessionService {
                     .orElseGet(() -> AttendanceRecord.createByAdminAction(
                             session, student, request.status(), actorAdmin, request.reason(), now));
         } else {
-            if (request.actorUserId() == null) {
+            UUID effectiveActorId = requesterUserId != null ? requesterUserId : request.actorUserId();
+            if (effectiveActorId == null) {
                 throw new IllegalArgumentException("Actor user id is required");
             }
-            Account actor = findActiveAccount(request.actorUserId(), "Actor");
-            verifyOverrideAuthority(session, actor, Boolean.TRUE.equals(request.adminOverride()));
+            Account actor = findActiveAccount(effectiveActorId, "Actor");
+            verifyOverrideAuthority(session, actor);
             record = recordRepository.findBySessionIdAndStudentIdWithDetails(sessionId, student.getId())
                     .map(existing -> {
                         existing.applyFacultyAction(request.status(), actor, request.reason(), now);
@@ -526,7 +596,19 @@ public class AttendanceSessionService {
             AttendanceSessionStatus status,
             LocalDate fromDate,
             LocalDate toDate) {
-        List<AttendanceSession> sessions = loadSessionsScoped(facultyClassId, facultyId);
+        return getAllSessions(facultyClassId, facultyId, status, fromDate, toDate, null);
+    }
+
+    @Transactional
+    public List<AttendanceSessionResponse> getAllSessions(
+            Long facultyClassId,
+            Long facultyId,
+            AttendanceSessionStatus status,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID requesterUserId) {
+        Long scopedFacultyId = resolveScopedFacultyId(facultyClassId, facultyId, requesterUserId);
+        List<AttendanceSession> sessions = loadSessionsScoped(facultyClassId, scopedFacultyId);
         expireStaleSessions(sessions, clock.instant());
         return sessions.stream()
                 .filter(s -> status == null || s.getStatus() == status)
@@ -660,7 +742,13 @@ public class AttendanceSessionService {
 
     @Transactional
     public AttendanceReconciliationResponse getReconciliation(Long sessionId) {
+        return getReconciliation(sessionId, null);
+    }
+
+    @Transactional
+    public AttendanceReconciliationResponse getReconciliation(Long sessionId, UUID requesterUserId) {
         AttendanceSession session = findSessionOrThrow(sessionId);
+        verifySessionOwnerIfCampus(session, requesterUserId, "view reconciliation");
         expireIfNeeded(session, clock.instant());
         return buildReconciliation(session);
     }
@@ -1226,7 +1314,17 @@ public class AttendanceSessionService {
             Long facultyId,
             LocalDate fromDate,
             LocalDate toDate) {
-        return loadReportRecords(facultyClassId, facultyId, fromDate, toDate).stream()
+        return getReportRows(facultyClassId, facultyId, fromDate, toDate, null);
+    }
+
+    public List<AttendanceRecordResponse> getReportRows(
+            Long facultyClassId,
+            Long facultyId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID requesterUserId) {
+        Long scopedFacultyId = resolveScopedFacultyId(facultyClassId, facultyId, requesterUserId);
+        return loadReportRecords(facultyClassId, scopedFacultyId, fromDate, toDate).stream()
                 .map(AttendanceRecordResponse::from)
                 .toList();
     }
@@ -1237,7 +1335,18 @@ public class AttendanceSessionService {
             Long facultyId,
             LocalDate fromDate,
             LocalDate toDate) {
-        List<AttendanceRecord> records = loadReportRecords(facultyClassId, facultyId, fromDate, toDate);
+        return exportAttendanceCsv(facultyClassId, facultyId, fromDate, toDate, null);
+    }
+
+    @Transactional
+    public String exportAttendanceCsv(
+            Long facultyClassId,
+            Long facultyId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID requesterUserId) {
+        Long scopedFacultyId = resolveScopedFacultyId(facultyClassId, facultyId, requesterUserId);
+        List<AttendanceRecord> records = loadReportRecords(facultyClassId, scopedFacultyId, fromDate, toDate);
         List<AttendanceSession> distinctSessions = records.stream()
                 .map(AttendanceRecord::getSession)
                 .distinct()
@@ -1395,20 +1504,62 @@ public class AttendanceSessionService {
             validateStudentClassEligibility(fc, student);
             return;
         }
-        throw new IllegalArgumentException(
+        throw new AccessDeniedException(
                 "Only the class faculty or an authorized CR of this class can record physical headcount");
     }
 
-    private void verifyOverrideAuthority(AttendanceSession session, Account actor, boolean adminOverride) {
+    private void verifyOverrideAuthority(AttendanceSession session, Account actor) {
         FacultyClass fc = session.getFacultyClass();
         if (fc.getFaculty().isActive() && fc.getFaculty().getUser().getId().equals(actor.getId())) {
             return;
         }
-        if (adminOverride) {
-            return;
-        }
-        throw new IllegalArgumentException(
+        throw new AccessDeniedException(
                 "Only the active class faculty member or an authorized admin can override attendance");
+    }
+
+    private static void verifySessionOwnerIfCampus(
+            AttendanceSession session,
+            UUID requesterUserId,
+            String actionDescription) {
+        if (requesterUserId != null
+                && !session.getFacultyClass().getFaculty().getUser().getId().equals(requesterUserId)) {
+            throw new AccessDeniedException("You can only " + actionDescription + " for your own classes");
+        }
+    }
+
+    private Long resolveScopedFacultyId(
+            Long requestedFacultyClassId,
+            Long requestedFacultyId,
+            UUID requesterUserId) {
+        if (requesterUserId == null) {
+            return requestedFacultyId;
+        }
+        Faculty callerFaculty = facultyRepository.findByUserIdWithDetails(requesterUserId)
+                .filter(Faculty::isVerifiedActive)
+                .orElseThrow(() -> new AccessDeniedException("Verified faculty access is required"));
+
+        if (requestedFacultyClassId != null) {
+            if (requestedFacultyClassId <= 0) {
+                throw new IllegalArgumentException("Faculty class id must be a positive number");
+            }
+            FacultyClass fc = facultyClassRepository.findByIdWithDetails(requestedFacultyClassId)
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Faculty class not found with id: " + requestedFacultyClassId));
+            if (!fc.getFaculty().getId().equals(callerFaculty.getId())) {
+                throw new AccessDeniedException("You can only access sessions and reports for your own classes");
+            }
+        }
+        if (requestedFacultyId != null) {
+            if (requestedFacultyId <= 0) {
+                throw new IllegalArgumentException("Faculty id must be a positive number");
+            }
+            if (!requestedFacultyId.equals(callerFaculty.getId())) {
+                throw new AccessDeniedException("You can only access sessions and reports for your own faculty profile");
+            }
+        }
+        return (requestedFacultyClassId == null && requestedFacultyId == null)
+                ? callerFaculty.getId()
+                : requestedFacultyId;
     }
 
     private Account resolveClosingActor(AttendanceSession session, UUID closedByUserId) {

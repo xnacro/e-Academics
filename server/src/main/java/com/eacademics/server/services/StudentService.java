@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -196,6 +197,15 @@ public class StudentService {
 
     @Transactional
     public StudentResponse verifyOrReject(Long id, VerifyStudentRequest request, UUID actorAdminId) {
+        return verifyOrReject(id, request, actorAdminId, null);
+    }
+
+    @Transactional
+    public StudentResponse verifyOrReject(
+            Long id,
+            VerifyStudentRequest request,
+            UUID actorAdminId,
+            UUID requesterUserId) {
         Objects.requireNonNull(request, "VerifyStudentRequest is required");
         Boolean approved = Objects.requireNonNull(request.approved(), "Approval decision is required");
         Student student = findStudentOrThrow(id);
@@ -227,12 +237,18 @@ public class StudentService {
             return StudentResponse.from(saved);
         }
 
-        Account actor = findActiveAccount(request.verifierUserId(), "Verifier");
+        if (requesterUserId != null
+                && request.verifierUserId() != null
+                && !requesterUserId.equals(request.verifierUserId())) {
+            throw new AccessDeniedException("You cannot verify students on behalf of another user");
+        }
+        UUID effectiveVerifierId = requesterUserId != null ? requesterUserId : request.verifierUserId();
+        Account actor = findActiveAccount(effectiveVerifierId, "Verifier");
         if (Objects.equals(student.getUser().getId(), actor.getId())) {
             throw new IllegalArgumentException("Students cannot verify or review their own enrollment");
         }
 
-        ActorRole actorRole = resolveVerifierRole(actor, Boolean.TRUE.equals(request.adminOverride()));
+        ActorRole actorRole = resolveVerifierRole(actor);
         if (approved) {
             student.verify(actor, now);
         } else {
@@ -261,15 +277,12 @@ public class StudentService {
                 .toList();
     }
 
-    private ActorRole resolveVerifierRole(Account actor, boolean adminOverride) {
+    private ActorRole resolveVerifierRole(Account actor) {
         if (facultyRepository.existsByUserIdAndActiveTrueAndVerificationStatus(
                 actor.getId(), FacultyVerificationStatus.VERIFIED)) {
             return ActorRole.FACULTY;
         }
-        if (adminOverride) {
-            return ActorRole.ADMIN;
-        }
-        throw new IllegalArgumentException(
+        throw new AccessDeniedException(
                 "Only a verified active faculty member or authorized admin can verify students");
     }
 

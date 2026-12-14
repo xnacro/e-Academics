@@ -627,4 +627,113 @@ class AdminWorkflowTests {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
+
+    @Test
+    void crCanRecordHeadcountWhileCrossFacultyOverrideAndExportAreBlocked() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        Admin admin = adminRepository.findFirstBySuperAdminTrueOrderByCreatedAtAsc()
+                .orElseGet(() -> adminRepository.saveAndFlush(new Admin(
+                        "sec." + suffix.toLowerCase() + "@example.com",
+                        "Sec Admin",
+                        passwordEncoder.encode("AdminPass#1234"),
+                        true,
+                        null,
+                        "Test")));
+
+        Department dept = departmentRepository.saveAndFlush(
+                new Department("SC_" + suffix, "Sec Dept " + suffix, "Test Department"));
+        AcademicYear year = academicYearRepository.saveAndFlush(
+                new AcademicYear("2033-2034", LocalDate.of(2033, 7, 1), LocalDate.of(2034, 6, 30)));
+        Semester sem = semesterRepository.saveAndFlush(
+                new Semester(year, (short) 4, "Sem 4 " + suffix, LocalDate.of(2033, 7, 1), LocalDate.of(2033, 12, 31)));
+
+        Account ownerAccount = authService.createAccount("owner." + suffix.toLowerCase() + "@example.com", "Owner Prof");
+        Account otherAccount = authService.createAccount("other." + suffix.toLowerCase() + "@example.com", "Other Prof");
+        Account crAccount = authService.createAccount("cr." + suffix.toLowerCase() + "@example.com", "CR Student");
+        accountRepository.flush();
+
+        Faculty ownerFaculty = facultyRepository.saveAndFlush(
+                new Faculty(ownerAccount, dept, "OWN-" + suffix, "Professor", admin));
+        facultyRepository.saveAndFlush(
+                new Faculty(otherAccount, dept, "OTH-" + suffix, "Assistant Professor", admin));
+
+        Student crStudent = new Student(crAccount, dept, sem, "CR25-" + suffix, null, "2025-2029");
+        crStudent.verify(ownerAccount, Instant.now());
+        crStudent.setCr(true);
+        studentRepository.saveAndFlush(crStudent);
+
+        FacultyClass fc = facultyClassRepository.saveAndFlush(new FacultyClass(
+                ownerFaculty,
+                sem,
+                Set.of(dept),
+                "2025-2029",
+                "Operating Systems",
+                "CS502",
+                SubjectType.THEORY,
+                "CL-SEC" + suffix.substring(0, 4),
+                true));
+
+        AttendanceSession openSession = attendanceSessionRepository.saveAndFlush(new AttendanceSession(
+                fc,
+                null,
+                LocalDate.of(2026, 12, 12),
+                LocalTime.of(10, 0),
+                LocalTime.of(11, 0),
+                SessionType.REGULAR,
+                "Room 101",
+                null,
+                null,
+                "salt:hash",
+                Instant.now().plusSeconds(300),
+                24.9225,
+                86.2225,
+                250));
+
+        String crToken = jwtTokenService.issueAccessToken(crAccount);
+        String otherFacultyToken = jwtTokenService.issueAccessToken(otherAccount);
+
+        // Authorized CR can record headcount for their class
+        mockMvc.perform(patch("/api/attendance-sessions/" + openSession.getId() + "/headcount")
+                        .header("Authorization", "Bearer " + crToken)
+                        .contentType("application/json")
+                        .content("{\"actorUserId\":\"" + crAccount.getId() + "\",\"physicalHeadcount\":42}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.physicalHeadcount").value(42));
+
+        // CR cannot spoof another actorUserId or close sessions
+        mockMvc.perform(patch("/api/attendance-sessions/" + openSession.getId() + "/headcount")
+                        .header("Authorization", "Bearer " + crToken)
+                        .contentType("application/json")
+                        .content("{\"actorUserId\":\"" + ownerAccount.getId() + "\",\"physicalHeadcount\":10}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/attendance-sessions/" + openSession.getId() + "/close")
+                        .header("Authorization", "Bearer " + crToken)
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+
+        // Another faculty member cannot use adminOverride=true to override or export another faculty's class
+        mockMvc.perform(post("/api/attendance-sessions/" + openSession.getId() + "/override")
+                        .header("Authorization", "Bearer " + otherFacultyToken)
+                        .contentType("application/json")
+                        .content("{\"actorUserId\":\"" + otherAccount.getId()
+                                + "\",\"studentId\":" + crStudent.getId()
+                                + ",\"status\":\"PRESENT\",\"reason\":\"Bypass\",\"adminOverride\":true}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(get("/api/attendance-sessions/export")
+                        .param("facultyClassId", String.valueOf(fc.getId()))
+                        .header("Authorization", "Bearer " + otherFacultyToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        // Invalid login returns structured ApiError JSON (401)
+        mockMvc.perform(post("/api/account/login")
+                        .contentType("application/json")
+                        .content("{\"email\":\"nobody." + suffix.toLowerCase() + "@example.com\",\"password\":\"wrong\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
 }

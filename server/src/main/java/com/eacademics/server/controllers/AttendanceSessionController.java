@@ -50,8 +50,10 @@ public class AttendanceSessionController {
 
     @PostMapping
     public ResponseEntity<AttendanceSessionResponse> startSession(
-            @Valid @RequestBody StartAttendanceSessionRequest request) {
-        AttendanceSessionResponse created = attendanceSessionService.startSession(request);
+            @Valid @RequestBody StartAttendanceSessionRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        AttendanceSessionResponse created = attendanceSessionService.startSession(
+                request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
         return ResponseEntity.created(URI.create("/api/attendance-sessions/" + created.id())).body(created);
     }
 
@@ -61,8 +63,11 @@ public class AttendanceSessionController {
             @RequestParam(required = false) Long facultyId,
             @RequestParam(required = false) AttendanceSessionStatus status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
-        return attendanceSessionService.getAllSessions(facultyClassId, facultyId, status, fromDate, toDate);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.getAllSessions(
+                facultyClassId, facultyId, status, fromDate, toDate,
+                SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/{id}")
@@ -73,27 +78,36 @@ public class AttendanceSessionController {
     @PostMapping("/{id}/regenerate-otp")
     public AttendanceSessionResponse regenerateOtp(
             @PathVariable Long id,
-            @Valid @RequestBody(required = false) RegenerateOtpRequest request) {
-        return attendanceSessionService.regenerateOtp(id, request);
+            @Valid @RequestBody(required = false) RegenerateOtpRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.regenerateOtp(
+                id, request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PatchMapping("/{id}/headcount")
     public AttendanceSessionResponse recordHeadcount(
             @PathVariable Long id,
-            @Valid @RequestBody RecordHeadcountRequest request) {
-        return attendanceSessionService.recordHeadcount(id, request);
+            @Valid @RequestBody RecordHeadcountRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.recordHeadcount(
+                id, request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PostMapping("/{id}/close")
     public AttendanceReconciliationResponse closeSession(
             @PathVariable Long id,
-            @Valid @RequestBody(required = false) CloseAttendanceSessionRequest request) {
-        return attendanceSessionService.closeSession(id, request);
+            @Valid @RequestBody(required = false) CloseAttendanceSessionRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.closeSession(
+                id, request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PostMapping("/{id}/cancel")
-    public AttendanceSessionResponse cancelSession(@PathVariable Long id) {
-        return attendanceSessionService.cancelSession(id);
+    public AttendanceSessionResponse cancelSession(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.cancelSession(
+                id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PostMapping("/{id}/mark")
@@ -114,7 +128,8 @@ public class AttendanceSessionController {
             @Valid @RequestBody OverrideAttendanceRequest request,
             @AuthenticationPrincipal Jwt jwt) {
         UUID actorAdminId = extractAdminIdIfPresent(jwt);
-        return attendanceSessionService.overrideAttendance(id, request, actorAdminId);
+        UUID requesterUserId = SecurityConfig.extractCampusRequesterIfNotAdmin(jwt);
+        return attendanceSessionService.overrideAttendance(id, request, actorAdminId, requesterUserId);
     }
 
     private static UUID extractAdminIdIfPresent(Jwt jwt) {
@@ -141,8 +156,11 @@ public class AttendanceSessionController {
     }
 
     @GetMapping("/{id}/reconciliation")
-    public AttendanceReconciliationResponse reconciliation(@PathVariable Long id) {
-        return attendanceSessionService.getReconciliation(id);
+    public AttendanceReconciliationResponse reconciliation(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.getReconciliation(
+                id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/for-student/{userId}")
@@ -186,8 +204,11 @@ public class AttendanceSessionController {
             @RequestParam(required = false) Long facultyClassId,
             @RequestParam(required = false) Long facultyId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
-        return attendanceSessionService.getReportRows(facultyClassId, facultyId, fromDate, toDate);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.getReportRows(
+                facultyClassId, facultyId, fromDate, toDate,
+                SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/export")
@@ -195,8 +216,11 @@ public class AttendanceSessionController {
             @RequestParam(required = false) Long facultyClassId,
             @RequestParam(required = false) Long facultyId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
-        String csv = attendanceSessionService.exportAttendanceCsv(facultyClassId, facultyId, fromDate, toDate);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal Jwt jwt) {
+        String csv = attendanceSessionService.exportAttendanceCsv(
+                facultyClassId, facultyId, fromDate, toDate,
+                SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
         return ResponseEntity.ok()
                 .contentType(TEXT_CSV_UTF8)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"attendance-report.csv\"")
