@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,8 +68,16 @@ public class FacultyClassService {
 
     @Transactional
     public FacultyClassResponse createClass(CreateFacultyClassRequest request) {
+        return createClass(request, null);
+    }
+
+    @Transactional
+    public FacultyClassResponse createClass(CreateFacultyClassRequest request, UUID requesterUserId) {
         Objects.requireNonNull(request, "CreateFacultyClassRequest is required");
         Faculty faculty = findActiveFaculty(request.facultyId());
+        if (requesterUserId != null && !faculty.getUser().getId().equals(requesterUserId)) {
+            throw new AccessDeniedException("You can only create classes for your own faculty profile");
+        }
         Semester semester = findActiveSemester(request.semesterId());
         Set<Department> allowedDepartments = resolveActiveDepartments(request.departmentIds());
 
@@ -91,15 +100,32 @@ public class FacultyClassService {
     }
 
     public List<FacultyClassResponse> getAll(Long facultyId, boolean activeOnly) {
+        return getAll(facultyId, activeOnly, null);
+    }
+
+    public List<FacultyClassResponse> getAll(Long facultyId, boolean activeOnly, UUID requesterUserId) {
+        Long scopedFacultyId = facultyId;
+        if (requesterUserId != null) {
+            Faculty caller = findVerifiedCallerFaculty(requesterUserId);
+            if (facultyId != null) {
+                if (facultyId <= 0) {
+                    throw new IllegalArgumentException("Faculty id must be a positive number");
+                }
+                if (!caller.getId().equals(facultyId)) {
+                    throw new AccessDeniedException("You can only view classes belonging to your own faculty profile");
+                }
+            }
+            scopedFacultyId = caller.getId();
+        }
         List<FacultyClass> classes;
-        if (facultyId != null) {
-            if (facultyId <= 0) {
+        if (scopedFacultyId != null) {
+            if (scopedFacultyId <= 0) {
                 throw new IllegalArgumentException("Faculty id must be a positive number");
             }
-            if (!facultyRepository.existsById(facultyId)) {
-                throw new ResourceNotFoundException("Faculty not found with id: " + facultyId);
+            if (!facultyRepository.existsById(scopedFacultyId)) {
+                throw new ResourceNotFoundException("Faculty not found with id: " + scopedFacultyId);
             }
-            classes = facultyClassRepository.findByFacultyIdWithDetails(facultyId).stream()
+            classes = facultyClassRepository.findByFacultyIdWithDetails(scopedFacultyId).stream()
                     .filter(fc -> !activeOnly || fc.isActive())
                     .toList();
         } else {
@@ -111,13 +137,25 @@ public class FacultyClassService {
     }
 
     public FacultyClassResponse getById(Long id) {
-        return FacultyClassResponse.from(findFacultyClassOrThrow(id));
+        return getById(id, null);
+    }
+
+    public FacultyClassResponse getById(Long id, UUID requesterUserId) {
+        FacultyClass facultyClass = findFacultyClassOrThrow(id);
+        verifyClassOwnerIfCampus(facultyClass, requesterUserId, "view this class");
+        return FacultyClassResponse.from(facultyClass);
     }
 
     @Transactional
     public FacultyClassResponse updateClass(Long id, UpdateFacultyClassRequest request) {
+        return updateClass(id, request, null);
+    }
+
+    @Transactional
+    public FacultyClassResponse updateClass(Long id, UpdateFacultyClassRequest request, UUID requesterUserId) {
         Objects.requireNonNull(request, "UpdateFacultyClassRequest is required");
         FacultyClass facultyClass = findFacultyClassOrThrow(id);
+        verifyClassOwnerIfCampus(facultyClass, requesterUserId, "update this class");
         Semester semester = findActiveSemester(request.semesterId());
         Set<Department> allowedDepartments = resolveActiveDepartments(request.departmentIds());
 
@@ -135,8 +173,14 @@ public class FacultyClassService {
 
     @Transactional
     public FacultyClassResponse updateStatus(Long id, FacultyClassStatusRequest request) {
+        return updateStatus(id, request, null);
+    }
+
+    @Transactional
+    public FacultyClassResponse updateStatus(Long id, FacultyClassStatusRequest request, UUID requesterUserId) {
         Objects.requireNonNull(request, "FacultyClassStatusRequest is required");
         FacultyClass facultyClass = findFacultyClassOrThrow(id);
+        verifyClassOwnerIfCampus(facultyClass, requesterUserId, "change status for this class");
         facultyClass.setActive(request.active());
         FacultyClass saved = facultyClassRepository.saveAndFlush(facultyClass);
         return FacultyClassResponse.from(saved);
@@ -185,15 +229,30 @@ public class FacultyClassService {
     }
 
     public List<ClassEnrollmentResponse> getEnrolledStudents(Long facultyClassId) {
-        if (facultyClassId == null || facultyClassId <= 0) {
-            throw new IllegalArgumentException("Faculty class id must be a positive number");
-        }
-        if (!facultyClassRepository.existsById(facultyClassId)) {
-            throw new ResourceNotFoundException("Faculty class not found with id: " + facultyClassId);
-        }
+        return getEnrolledStudents(facultyClassId, null);
+    }
+
+    public List<ClassEnrollmentResponse> getEnrolledStudents(Long facultyClassId, UUID requesterUserId) {
+        FacultyClass facultyClass = findFacultyClassOrThrow(facultyClassId);
+        verifyClassOwnerIfCampus(facultyClass, requesterUserId, "view enrolled students for this class");
         return classEnrollmentRepository.findByFacultyClassIdWithDetails(facultyClassId).stream()
                 .map(ClassEnrollmentResponse::from)
                 .toList();
+    }
+
+    private Faculty findVerifiedCallerFaculty(UUID requesterUserId) {
+        return facultyRepository.findByUserIdWithDetails(requesterUserId)
+                .filter(Faculty::isVerifiedActive)
+                .orElseThrow(() -> new AccessDeniedException("Verified faculty access is required"));
+    }
+
+    private static void verifyClassOwnerIfCampus(
+            FacultyClass facultyClass,
+            UUID requesterUserId,
+            String actionDescription) {
+        if (requesterUserId != null && !facultyClass.getFaculty().getUser().getId().equals(requesterUserId)) {
+            throw new AccessDeniedException("You can only " + actionDescription + " if you own the class");
+        }
     }
 
     private void validateStudentEligibility(FacultyClass facultyClass, Student student) {

@@ -999,6 +999,8 @@ class AttendanceWorkflowTests {
                 () -> attendanceSessionService.cancelSession(700L, otherFacultyUserId));
         assertThrows(AccessDeniedException.class,
                 () -> attendanceSessionService.getReconciliation(700L, otherFacultyUserId));
+        assertThrows(AccessDeniedException.class,
+                () -> attendanceSessionService.getSession(700L, otherFacultyUserId));
 
         when(facultyClassRepository.findByIdWithDetails(15L)).thenReturn(Optional.of(fc));
         assertThrows(AccessDeniedException.class, () -> attendanceSessionService.startSession(

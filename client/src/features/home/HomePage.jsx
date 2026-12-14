@@ -241,6 +241,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
     facultyData: { classes: [], sessions: [], timetable: [], departmentStudents: [] },
   })
   const onProfileUpdatedRef = useRef(onProfileUpdated)
+  const onSignOutRef = useRef(onSignOut)
   const syncInFlightRef = useRef(false)
   const catalogsRef = useRef({ departments: [], semesters: [] })
   const lastSyncAtRef = useRef(0)
@@ -249,7 +250,8 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
 
   useEffect(() => {
     onProfileUpdatedRef.current = onProfileUpdated
-  }, [onProfileUpdated])
+    onSignOutRef.current = onSignOut
+  }, [onProfileUpdated, onSignOut])
 
   const handleProfileUpdated = useCallback(
     (nextProfile) => {
@@ -281,6 +283,10 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
           onProfileUpdatedRef.current({ ...data.context.profile, avatarTone })
         }
       } catch (err) {
+        if (err?.status === 401 && onSignOutRef.current) {
+          onSignOutRef.current()
+          return
+        }
         syncErrorsRef.current += 1
         if (!silent || syncErrorsRef.current >= 2) {
           setWorkspace((prev) => ({
@@ -339,6 +345,10 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
       })
       .catch((err) => {
         if (!active) return
+        if (err?.status === 401 && onSignOutRef.current) {
+          onSignOutRef.current()
+          return
+        }
         setSyncing(false)
         setWorkspace((prev) => ({
           ...prev,
@@ -717,9 +727,17 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
 
         <main className="home-main">
           {workspace.error && (
-            <p className="campus-notice error" style={{ marginBottom: 14 }} role="alert">
-              {workspace.error}
-            </p>
+            <div className="campus-notice error" style={{ marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }} role="alert">
+              <span>{workspace.error}</span>
+              <button
+                type="button"
+                className="pill-btn secondary compact"
+                onClick={triggerReplay}
+              >
+                <Icon name="refresh" />
+                Retry
+              </button>
+            </div>
           )}
 
           {workspace.loading ? (

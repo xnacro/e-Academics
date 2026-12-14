@@ -71,8 +71,8 @@ public class AttendanceSessionController {
     }
 
     @GetMapping("/{id}")
-    public AttendanceSessionResponse getSession(@PathVariable Long id) {
-        return attendanceSessionService.getSession(id);
+    public AttendanceSessionResponse getSession(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        return attendanceSessionService.getSession(id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PostMapping("/{id}/regenerate-otp")

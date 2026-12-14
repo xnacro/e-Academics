@@ -656,7 +656,13 @@ public class AttendanceSessionService {
 
     @Transactional
     public AttendanceSessionResponse getSession(Long id) {
+        return getSession(id, null);
+    }
+
+    @Transactional
+    public AttendanceSessionResponse getSession(Long id, UUID requesterUserId) {
         AttendanceSession session = findSessionOrThrow(id);
+        verifySessionOwnerIfCampus(session, requesterUserId, "view attendance sessions");
         expireIfNeeded(session, clock.instant());
         return AttendanceSessionResponse.from(session, maxOpenDuration);
     }

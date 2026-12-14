@@ -49,35 +49,41 @@ public class FacultyClassController {
     }
 
     @PostMapping
-    public ResponseEntity<FacultyClassResponse> createClass(@Valid @RequestBody CreateFacultyClassRequest request) {
-        FacultyClassResponse created = facultyClassService.createClass(request);
+    public ResponseEntity<FacultyClassResponse> createClass(
+            @Valid @RequestBody CreateFacultyClassRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        FacultyClassResponse created = facultyClassService.createClass(
+                request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
         return ResponseEntity.created(URI.create("/api/faculty-classes/" + created.id())).body(created);
     }
 
     @GetMapping
     public List<FacultyClassResponse> listClasses(
             @RequestParam(required = false) Long facultyId,
-            @RequestParam(defaultValue = "true") boolean activeOnly) {
-        return facultyClassService.getAll(facultyId, activeOnly);
+            @RequestParam(defaultValue = "true") boolean activeOnly,
+            @AuthenticationPrincipal Jwt jwt) {
+        return facultyClassService.getAll(facultyId, activeOnly, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/{id}")
-    public FacultyClassResponse getClass(@PathVariable Long id) {
-        return facultyClassService.getById(id);
+    public FacultyClassResponse getClass(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        return facultyClassService.getById(id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PutMapping("/{id}")
     public FacultyClassResponse updateClass(
             @PathVariable Long id,
-            @Valid @RequestBody UpdateFacultyClassRequest request) {
-        return facultyClassService.updateClass(id, request);
+            @Valid @RequestBody UpdateFacultyClassRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return facultyClassService.updateClass(id, request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PatchMapping("/{id}/status")
     public FacultyClassResponse updateStatus(
             @PathVariable Long id,
-            @Valid @RequestBody FacultyClassStatusRequest request) {
-        return facultyClassService.updateStatus(id, request);
+            @Valid @RequestBody FacultyClassStatusRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return facultyClassService.updateStatus(id, request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/for-student/{userId}")
@@ -100,8 +106,10 @@ public class FacultyClassController {
     }
 
     @GetMapping("/{id}/students")
-    public List<ClassEnrollmentResponse> enrolledStudents(@PathVariable Long id) {
-        return facultyClassService.getEnrolledStudents(id);
+    public List<ClassEnrollmentResponse> enrolledStudents(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return facultyClassService.getEnrolledStudents(id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/{id}/attendance-report")

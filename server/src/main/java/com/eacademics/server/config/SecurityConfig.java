@@ -307,16 +307,23 @@ public class SecurityConfig {
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.PATCH, "/api/students/*/verify").hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.POST, "/api/faculty-classes/join").hasRole("USER")
+                        .requestMatchers(HttpMethod.GET, "/api/faculty-classes/for-student/**")
+                                .hasRole("USER")
                         .requestMatchers(HttpMethod.GET,
-                                        "/api/faculty-classes/*/students",
-                                        "/api/faculty-classes/*/attendance-report",
-                                        "/api/faculty-classes/*/attendance-report/export")
+                                        "/api/faculty-classes",
+                                        "/api/faculty-classes/**")
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.POST, "/api/faculty-classes/**", "/api/timetable-slots/**")
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.PUT, "/api/faculty-classes/**", "/api/timetable-slots/**")
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.PATCH, "/api/faculty-classes/**", "/api/timetable-slots/**")
+                                .hasAnyRole("ADMIN", "FACULTY")
+                        .requestMatchers(HttpMethod.GET, "/api/timetable-slots/for-student/**")
+                                .hasRole("USER")
+                        .requestMatchers(HttpMethod.GET,
+                                        "/api/timetable-slots",
+                                        "/api/timetable-slots/**")
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.POST, "/api/attendance-sessions/*/mark").hasRole("USER")
                         .requestMatchers(HttpMethod.POST, "/api/attendance-sessions/**")
@@ -326,12 +333,14 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/attendance-sessions/**")
                                 .hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers(HttpMethod.GET,
+                                "/api/attendance-sessions/for-student/**",
+                                "/api/attendance-sessions/student-history/**",
+                                "/api/attendance-sessions/student-summary/**",
+                                "/api/attendance-sessions/student-calendar/**")
+                                .hasRole("USER")
+                        .requestMatchers(HttpMethod.GET,
                                 "/api/attendance-sessions",
-                                "/api/attendance-sessions/*/records",
-                                "/api/attendance-sessions/*/sheet",
-                                "/api/attendance-sessions/*/reconciliation",
-                                "/api/attendance-sessions/reports",
-                                "/api/attendance-sessions/export").hasAnyRole("ADMIN", "FACULTY")
+                                "/api/attendance-sessions/**").hasAnyRole("ADMIN", "FACULTY")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))

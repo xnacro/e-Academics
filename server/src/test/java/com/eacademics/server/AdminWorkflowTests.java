@@ -19,6 +19,7 @@ import com.eacademics.server.entity.Faculty;
 import com.eacademics.server.entity.FacultyClass;
 import com.eacademics.server.entity.Semester;
 import com.eacademics.server.entity.Student;
+import com.eacademics.server.entity.TimetableSlot;
 import com.eacademics.server.entity.admin.Admin;
 import com.eacademics.server.enums.AttendanceStatus;
 import com.eacademics.server.enums.FacultyVerificationStatus;
@@ -35,6 +36,7 @@ import com.eacademics.server.repository.FacultyRepository;
 import com.eacademics.server.repository.ProfileRepository;
 import com.eacademics.server.repository.SemesterRepository;
 import com.eacademics.server.repository.StudentRepository;
+import com.eacademics.server.repository.TimetableSlotRepository;
 import com.eacademics.server.repository.admin.AdminAuditLogRepository;
 import com.eacademics.server.repository.admin.AdminRepository;
 import com.eacademics.server.services.AuthService;
@@ -42,12 +44,14 @@ import com.eacademics.server.services.JwtTokenService;
 import com.eacademics.server.services.admin.AdminAuthService;
 import com.eacademics.server.services.admin.AdminService;
 import jakarta.servlet.Filter;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -122,6 +126,11 @@ class AdminWorkflowTests {
 
     @Autowired
     private AttendanceRecordRepository attendanceRecordRepository;
+
+    @Autowired
+    private TimetableSlotRepository timetableSlotRepository;
+
+    private final ObjectMapper json = new ObjectMapper();
 
     private final Pbkdf2PasswordEncoder passwordEncoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
     private MockMvc mockMvc;
@@ -735,5 +744,234 @@ class AdminWorkflowTests {
                         .content("{\"email\":\"nobody." + suffix.toLowerCase() + "@example.com\",\"password\":\"wrong\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void fullHttpApiWorkflowEnforcesIsolationAndUnverifiedLocationReview() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        Admin admin = adminRepository.findFirstBySuperAdminTrueOrderByCreatedAtAsc()
+                .orElseGet(() -> adminRepository.saveAndFlush(new Admin(
+                        "e2e." + suffix.toLowerCase() + "@example.com",
+                        "E2E Admin",
+                        passwordEncoder.encode("AdminPass#1234"),
+                        true,
+                        null,
+                        "Test")));
+
+        Department dept = departmentRepository.saveAndFlush(
+                new Department("E2E_" + suffix, "E2E Dept " + suffix, "Integration Department"));
+        AcademicYear year = academicYearRepository.saveAndFlush(
+                new AcademicYear("2034-2035", LocalDate.of(2034, 7, 1), LocalDate.of(2035, 6, 30)));
+        Semester sem = semesterRepository.saveAndFlush(
+                new Semester(year, (short) 5, "Sem 5 " + suffix, LocalDate.of(2034, 7, 1), LocalDate.of(2034, 12, 31)));
+
+        Account ownerAccount = authService.createAccount("e2e.owner." + suffix.toLowerCase() + "@example.com", "E2E Owner");
+        Account otherFacAccount = authService.createAccount("e2e.other." + suffix.toLowerCase() + "@example.com", "E2E Other");
+        Account studentAccount = authService.createAccount("e2e.stud." + suffix.toLowerCase() + "@example.com", "E2E Student");
+        Account secondStudAccount = authService.createAccount("e2e.stud2." + suffix.toLowerCase() + "@example.com", "E2E Student 2");
+        accountRepository.flush();
+
+        Faculty ownerFaculty = facultyRepository.saveAndFlush(
+                new Faculty(ownerAccount, dept, "E2EO-" + suffix, "Professor", admin));
+        facultyRepository.saveAndFlush(
+                new Faculty(otherFacAccount, dept, "E2EF-" + suffix, "Assistant Professor", admin));
+
+        Student student = new Student(studentAccount, dept, sem, "E2E25-" + suffix, "2501" + suffix, "2025-2029");
+        student.verify(ownerAccount, Instant.now());
+        studentRepository.saveAndFlush(student);
+
+        Student secondStudent = new Student(secondStudAccount, dept, sem, "E2E26-" + suffix, "2502" + suffix, "2025-2029");
+        secondStudent.verify(ownerAccount, Instant.now());
+        studentRepository.saveAndFlush(secondStudent);
+
+        FacultyClass fc = facultyClassRepository.saveAndFlush(new FacultyClass(
+                ownerFaculty,
+                sem,
+                Set.of(dept),
+                "2025-2029",
+                "Computer Networks",
+                "CS505",
+                SubjectType.THEORY,
+                "CL-NET" + suffix.substring(0, 4),
+                true));
+
+        TimetableSlot slot = timetableSlotRepository.saveAndFlush(new TimetableSlot(
+                fc, DayOfWeek.MONDAY, LocalTime.of(10, 0), LocalTime.of(11, 0), "Lab 5"));
+
+        String adminToken = jwtTokenService.issueAdminToken(admin);
+        String ownerToken = jwtTokenService.issueAccessToken(ownerAccount);
+        String otherFacultyToken = jwtTokenService.issueAccessToken(otherFacAccount);
+        String studentToken = jwtTokenService.issueAccessToken(studentAccount);
+
+        // Start session via HTTP as owner faculty -> captures real OTP
+        var startRes = mockMvc.perform(post("/api/attendance-sessions")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "facultyClassId": %d,
+                                  "scheduledStart": "10:00",
+                                  "scheduledEnd": "11:00",
+                                  "sessionType": "REGULAR",
+                                  "addToRoutine": false,
+                                  "roomLabel": "Room 301",
+                                  "otpValidityMinutes": 5
+                                }
+                                """.formatted(fc.getId())))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        var startTree = json.readTree(startRes.getResponse().getContentAsString());
+        long sessionId = startTree.get("id").asLong();
+        String liveOtp = startTree.get("generatedOtp").asText();
+
+        // Student cannot access global faculty-classes, timetable-slots, or raw session endpoint
+        mockMvc.perform(get("/api/faculty-classes").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/faculty-classes/" + fc.getId()).header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/timetable-slots").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionId).header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+
+        // Student CAN access all own-scoped read endpoints
+        mockMvc.perform(get("/api/account/campus-context").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/departments").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/semesters").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/faculty-classes/for-student/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/timetable-slots/for-student/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/attendance-sessions/for-student/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/attendance-sessions/student-history/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/attendance-sessions/student-summary/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/attendance-sessions/student-calendar/" + studentAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
+
+        // Student CANNOT view another student's endpoints
+        mockMvc.perform(get("/api/attendance-sessions/student-history/" + secondStudAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/attendance-sessions/student-calendar/" + secondStudAccount.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+
+        // Other faculty cannot view/modify owner faculty's class, slot, or session
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionId)
+                        .header("Authorization", "Bearer " + otherFacultyToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/faculty-classes/" + fc.getId())
+                        .header("Authorization", "Bearer " + otherFacultyToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/faculty-classes/" + fc.getId() + "/students")
+                        .header("Authorization", "Bearer " + otherFacultyToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/faculty-classes/" + fc.getId() + "/status")
+                        .header("Authorization", "Bearer " + otherFacultyToken)
+                        .contentType("application/json")
+                        .content("{\"active\":false}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/timetable-slots/" + slot.getId() + "/status")
+                        .header("Authorization", "Bearer " + otherFacultyToken)
+                        .contentType("application/json")
+                        .content("{\"active\":false}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/timetable-slots")
+                        .header("Authorization", "Bearer " + otherFacultyToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "facultyClassId": %d,
+                                  "dayOfWeek": "TUESDAY",
+                                  "startTime": "12:00",
+                                  "endTime": "13:00",
+                                  "roomLabel": "Hijacked"
+                                }
+                                """.formatted(fc.getId())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/faculty-classes")
+                        .header("Authorization", "Bearer " + otherFacultyToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "facultyId": %d,
+                                  "semesterId": %d,
+                                  "departmentIds": [%d],
+                                  "subjectName": "Unauthorized Class",
+                                  "subjectType": "THEORY"
+                                }
+                                """.formatted(ownerFaculty.getId(), sem.getId(), dept.getId())))
+                .andExpect(status().isForbidden());
+
+        // Student marks attendance using 3-retry unverified-location fallback via HTTP
+        mockMvc.perform(post("/api/attendance-sessions/" + sessionId + "/mark")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "studentUserId": "%s",
+                                  "otp": "%s",
+                                  "allowUnverifiedLocation": true,
+                                  "locationFailureReason": "GPS unavailable after 3 attempts"
+                                }
+                                """.formatted(studentAccount.getId(), liveOtp)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING_VERIFICATION"))
+                .andExpect(jsonPath("$.gpsVerified").value(false))
+                .andExpect(jsonPath("$.otpVerified").value(true))
+                .andExpect(jsonPath("$.overrideReason").value("Location not verified (GPS unavailable after 3 attempts)"));
+
+        // Owner faculty views records, sheet, report, CSV export, and approves student to PRESENT
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionId + "/records")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("PENDING_VERIFICATION"))
+                .andExpect(jsonPath("$[0].gpsVerified").value(false));
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionId + "/sheet")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pendingVerificationCount").value(1));
+        mockMvc.perform(get("/api/faculty-classes/" + fc.getId() + "/attendance-report")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/faculty-classes/" + fc.getId() + "/attendance-report/export")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/attendance-sessions/" + sessionId + "/override")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "actorUserId": "%s",
+                                  "studentId": %d,
+                                  "status": "PRESENT",
+                                  "reason": "Verified physically in class"
+                                }
+                                """.formatted(ownerAccount.getId(), student.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PRESENT"));
+
+        // Admin console overview & scoped admin reads succeed cleanly
+        mockMvc.perform(get("/api/admin/overview").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/faculty-classes").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/timetable-slots").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/attendance-sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
     }
 }

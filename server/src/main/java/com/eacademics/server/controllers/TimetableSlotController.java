@@ -36,8 +36,10 @@ public class TimetableSlotController {
 
     @PostMapping
     public ResponseEntity<TimetableSlotResponse> createSlot(
-            @Valid @RequestBody CreateTimetableSlotRequest request) {
-        TimetableSlotResponse created = timetableSlotService.createSlot(request);
+            @Valid @RequestBody CreateTimetableSlotRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        TimetableSlotResponse created = timetableSlotService.createSlot(
+                request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
         return ResponseEntity.created(URI.create("/api/timetable-slots/" + created.id())).body(created);
     }
 
@@ -46,27 +48,31 @@ public class TimetableSlotController {
             @RequestParam(required = false) Long facultyId,
             @RequestParam(required = false) Long facultyClassId,
             @RequestParam(required = false) DayOfWeek dayOfWeek,
-            @RequestParam(defaultValue = "true") boolean activeOnly) {
-        return timetableSlotService.getAll(facultyId, facultyClassId, dayOfWeek, activeOnly);
+            @RequestParam(defaultValue = "true") boolean activeOnly,
+            @AuthenticationPrincipal Jwt jwt) {
+        return timetableSlotService.getAll(
+                facultyId, facultyClassId, dayOfWeek, activeOnly, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/{id}")
-    public TimetableSlotResponse getSlot(@PathVariable Long id) {
-        return timetableSlotService.getById(id);
+    public TimetableSlotResponse getSlot(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        return timetableSlotService.getById(id, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PutMapping("/{id}")
     public TimetableSlotResponse updateSlot(
             @PathVariable Long id,
-            @Valid @RequestBody UpdateTimetableSlotRequest request) {
-        return timetableSlotService.updateSlot(id, request);
+            @Valid @RequestBody UpdateTimetableSlotRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return timetableSlotService.updateSlot(id, request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @PatchMapping("/{id}/status")
     public TimetableSlotResponse updateStatus(
             @PathVariable Long id,
-            @Valid @RequestBody TimetableSlotStatusRequest request) {
-        return timetableSlotService.updateStatus(id, request);
+            @Valid @RequestBody TimetableSlotStatusRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return timetableSlotService.updateStatus(id, request, SecurityConfig.extractCampusRequesterIfNotAdmin(jwt));
     }
 
     @GetMapping("/for-student/{userId}")
