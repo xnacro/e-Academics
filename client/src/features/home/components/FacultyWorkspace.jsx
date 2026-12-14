@@ -779,70 +779,121 @@ export function FacultyLivePanel({
             )
           })()}
 
-          <div className="campus-history-list">
-            {records.length === 0 ? (
-              <p className="campus-inline-empty">
-                <Icon name="clock" />
-                <span>Waiting for OTP check-ins…</span>
-              </p>
-            ) : (
-              records.map((rec) => (
-                <div key={rec.id} className="campus-history-row">
-                  <div>
-                    <div className="campus-inline-group">
-                      <strong>{rec.studentDisplayName}</strong>
-                      {rec.registrationNumber ? (
-                        <span className="analytics-reg-badge campus-mono">{rec.registrationNumber}</span>
-                      ) : (
-                        <span className="campus-tag campus-mono">{rec.rollNumber}</span>
-                      )}
-                    </div>
-                    <div className="campus-meta-pills" style={{ marginTop: 4 }}>
-                      <span className="campus-tag">{rec.departmentCode}</span>
-                      <span className="campus-meta-chip">
-                        <Icon name="calendar" />
-                        {shortBatch(rec.batchLabel)}
-                      </span>
-                      <span className="campus-meta-chip">
-                        <Icon name="mapPin" />
-                        {rec.distanceFromCampusMeters != null ? `${Math.round(rec.distanceFromCampusMeters)}m` : 'Manual'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="campus-inline-group">
-                    <span className={`campus-pill ${attendanceStatusTone(rec.status)}`}>
-                      {formatAttendanceStatus(rec.status)}
+          {(() => {
+            const isUnverifiedPending = (rec) =>
+              rec.status === 'PENDING_VERIFICATION' && rec.gpsVerified === false
+            const unverifiedLocationCount = records.filter(isUnverifiedPending).length
+            const sortedRecords = unverifiedLocationCount > 0
+              ? [...records].sort((a, b) => Number(isUnverifiedPending(b)) - Number(isUnverifiedPending(a)))
+              : records
+            return (
+              <>
+                {unverifiedLocationCount > 0 && (
+                  <p className="reconcile-alert location-review-banner" role="alert">
+                    <Icon name="mapPin" />
+                    <span>
+                      <strong>Location not verified</strong> for {unverifiedLocationCount}{' '}
+                      {unverifiedLocationCount === 1 ? 'student' : 'students'}. Review and mark Present or Absent manually.
                     </span>
+                  </p>
+                )}
 
-                    {rec.studentVerificationStatus !== 'VERIFIED' && (
-                      <button
-                        type="button"
-                        className="pill-btn primary compact"
-                        disabled={busyKey === `verify-${rec.studentId}`}
-                        onClick={() => handleVerifyFromLive(rec.studentId)}
-                      >
-                        <Icon name="shieldCheck" />
-                        Verify
-                      </button>
-                    )}
+                <div className="campus-history-list">
+                  {sortedRecords.length === 0 ? (
+                    <p className="campus-inline-empty">
+                      <Icon name="clock" />
+                      <span>Waiting for OTP check-ins...</span>
+                    </p>
+                  ) : (
+                    sortedRecords.map((rec) => {
+                      const locationAlert = isUnverifiedPending(rec)
+                      const gpsLabel = rec.distanceFromCampusMeters != null
+                        ? `${Math.round(rec.distanceFromCampusMeters)}m`
+                        : rec.otpVerified && !rec.gpsVerified
+                          ? 'No GPS fix'
+                          : 'Manual'
+                      const overrideBusy = busyKey.startsWith(`ov-${rec.studentId}-`)
+                      return (
+                        <div key={rec.id} className={`campus-history-row ${locationAlert ? 'is-location-alert' : ''}`}>
+                          <div>
+                            <div className="campus-inline-group">
+                              <strong>{rec.studentDisplayName}</strong>
+                              {rec.registrationNumber ? (
+                                <span className="analytics-reg-badge campus-mono">{rec.registrationNumber}</span>
+                              ) : (
+                                <span className="campus-tag campus-mono">{rec.rollNumber}</span>
+                              )}
+                            </div>
+                            <div className="campus-meta-pills" style={{ marginTop: 4 }}>
+                              <span className="campus-tag">{rec.departmentCode}</span>
+                              <span className="campus-meta-chip">
+                                <Icon name="calendar" />
+                                {shortBatch(rec.batchLabel)}
+                              </span>
+                              <span className="campus-meta-chip">
+                                <Icon name="mapPin" />
+                                {gpsLabel}
+                              </span>
+                            </div>
+                            {locationAlert && rec.overrideReason && (
+                              <p className="campus-location-review-note">{rec.overrideReason}</p>
+                            )}
+                          </div>
 
-                    {rec.status !== 'PRESENT' && (
-                      <button
-                        type="button"
-                        className="pill-btn secondary compact"
-                        disabled={busyKey === `ov-${rec.studentId}-PRESENT`}
-                        onClick={() => handleQuickOverride(activeSession.id, rec.studentId, 'PRESENT')}
-                      >
-                        <Icon name="check" />
-                        Present
-                      </button>
-                    )}
-                  </div>
+                          <div className="campus-inline-group">
+                            {locationAlert && (
+                              <span className="campus-pill warn" title={rec.overrideReason || 'Location not verified'}>
+                                <Icon name="mapPin" />
+                                Location not verified
+                              </span>
+                            )}
+                            <span className={`campus-pill ${attendanceStatusTone(rec.status)}`}>
+                              {formatAttendanceStatus(rec.status)}
+                            </span>
+
+                            {rec.studentVerificationStatus !== 'VERIFIED' && (
+                              <button
+                                type="button"
+                                className="pill-btn primary compact"
+                                disabled={busyKey === `verify-${rec.studentId}`}
+                                onClick={() => handleVerifyFromLive(rec.studentId)}
+                              >
+                                <Icon name="shieldCheck" />
+                                Verify
+                              </button>
+                            )}
+
+                            {rec.status !== 'PRESENT' && (
+                              <button
+                                type="button"
+                                className="pill-btn secondary compact"
+                                disabled={overrideBusy}
+                                onClick={() => handleQuickOverride(activeSession.id, rec.studentId, 'PRESENT')}
+                              >
+                                <Icon name="check" />
+                                Present
+                              </button>
+                            )}
+
+                            {rec.status === 'PENDING_VERIFICATION' && (
+                              <button
+                                type="button"
+                                className="pill-btn danger-soft compact"
+                                disabled={overrideBusy}
+                                onClick={() => handleQuickOverride(activeSession.id, rec.studentId, 'ABSENT')}
+                              >
+                                Mark Absent
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
                 </div>
-              ))
-            )}
-          </div>
+              </>
+            )
+          })()}
         </div>
       )}
 
@@ -1518,31 +1569,67 @@ function FacultySessionReportsCard({
     const rowTone = entry.marked
       ? attendanceStatusTone(entry.status)
       : 'neutral'
+    const locationAlert = Boolean(entry.marked && entry.status === 'PENDING_VERIFICATION' && !entry.gpsVerified)
+    const gpsNote = entry.marked && entry.distanceFromCampusMeters != null
+      ? ` · ${Math.round(entry.distanceFromCampusMeters)}m`
+      : entry.marked && entry.otpVerified && !entry.gpsVerified
+        ? ' · No GPS fix'
+        : ''
 
     return (
-      <div key={`${sessionId}-${entry.studentId}`} className="campus-history-row">
+      <div
+        key={`${sessionId}-${entry.studentId}`}
+        className={`campus-history-row ${locationAlert ? 'is-location-alert' : ''}`}
+      >
         <div>
           <strong>{entry.displayName}</strong>{' '}
           <span className="campus-mono campus-subtext">({entry.rollNumber})</span>
           <div className="campus-subtext">
             {entry.departmentCode} · {entry.batchLabel}
-            {entry.marked && entry.distanceFromCampusMeters != null
-              ? ` · ${Math.round(entry.distanceFromCampusMeters)}m`
-              : ''}
+            {gpsNote}
           </div>
+          {locationAlert && entry.overrideReason && (
+            <p className="campus-location-review-note">{entry.overrideReason}</p>
+          )}
         </div>
 
         <div className="campus-inline-group">
+          {locationAlert && (
+            <span className="campus-pill warn" title={entry.overrideReason || 'Location not verified'}>
+              <Icon name="mapPin" />
+              Location not verified
+            </span>
+          )}
           <span className={`campus-pill ${rowTone}`}>{rowStatus}</span>
           {!sessionCancelled && (
-            isPresent ? (
+            entry.status === 'PENDING_VERIFICATION' ? (
+              <>
+                <button
+                  type="button"
+                  className="pill-btn primary compact"
+                  disabled={Boolean(actionBusyKey)}
+                  onClick={() => handleSheetOverride(entry.studentId, 'PRESENT')}
+                >
+                  <Icon name="check" />
+                  {actionBusyKey === `${entry.studentId}-PRESENT` ? 'Saving...' : 'Mark Present'}
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn danger-soft compact"
+                  disabled={Boolean(actionBusyKey)}
+                  onClick={() => handleSheetOverride(entry.studentId, 'ABSENT')}
+                >
+                  {actionBusyKey === `${entry.studentId}-ABSENT` ? 'Saving...' : 'Mark Absent'}
+                </button>
+              </>
+            ) : isPresent ? (
               <button
                 type="button"
                 className="pill-btn danger-soft compact"
                 disabled={Boolean(actionBusyKey)}
                 onClick={() => handleSheetOverride(entry.studentId, 'ABSENT')}
               >
-                {actionBusyKey === `${entry.studentId}-ABSENT` ? 'Saving…' : 'Mark Absent'}
+                {actionBusyKey === `${entry.studentId}-ABSENT` ? 'Saving...' : 'Mark Absent'}
               </button>
             ) : (
               <button
@@ -1552,7 +1639,7 @@ function FacultySessionReportsCard({
                 onClick={() => handleSheetOverride(entry.studentId, 'PRESENT')}
               >
                 <Icon name="check" />
-                {actionBusyKey === `${entry.studentId}-PRESENT` ? 'Saving…' : 'Mark Present'}
+                {actionBusyKey === `${entry.studentId}-PRESENT` ? 'Saving...' : 'Mark Present'}
               </button>
             )
           )}
@@ -1688,23 +1775,40 @@ function FacultySessionReportsCard({
               </button>
             </div>
 
-            {(sheetTab === 'ALL' || sheetTab === 'PRESENT') && (
-              <div className="report-roster-group">
-                <div className="report-roster-title ok">
-                  <Icon name="check" />
-                  <span>Present on this day ({presentList.length})</span>
-                </div>
-                {presentList.length === 0 ? (
-                  <p className="campus-subtext">No student marked present for this class.</p>
-                ) : (
-                  <div className="campus-history-list">
-                    {presentList.map((entry) =>
-                      renderStudentEntryRow(entry, true, sheetSession.id, isCancelled),
-                    )}
+            {(sheetTab === 'ALL' || sheetTab === 'PRESENT') && (() => {
+              const isSheetUnverifiedPending = (entry) =>
+                Boolean(entry.marked && entry.status === 'PENDING_VERIFICATION' && !entry.gpsVerified)
+              const unverifiedSheetCount = presentList.filter(isSheetUnverifiedPending).length
+              const sortedPresentList = unverifiedSheetCount > 0
+                ? [...presentList].sort((a, b) => Number(isSheetUnverifiedPending(b)) - Number(isSheetUnverifiedPending(a)))
+                : presentList
+              return (
+                <div className="report-roster-group">
+                  <div className="report-roster-title ok">
+                    <Icon name="check" />
+                    <span>Present on this day ({presentList.length})</span>
                   </div>
-                )}
-              </div>
-            )}
+                  {unverifiedSheetCount > 0 && (
+                    <p className="reconcile-alert location-review-banner" role="alert">
+                      <Icon name="mapPin" />
+                      <span>
+                        <strong>Location not verified</strong> for {unverifiedSheetCount}{' '}
+                        {unverifiedSheetCount === 1 ? 'student' : 'students'}. Review and mark Present or Absent manually.
+                      </span>
+                    </p>
+                  )}
+                  {sortedPresentList.length === 0 ? (
+                    <p className="campus-subtext">No student marked present for this class.</p>
+                  ) : (
+                    <div className="campus-history-list">
+                      {sortedPresentList.map((entry) =>
+                        renderStudentEntryRow(entry, true, sheetSession.id, isCancelled),
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {(sheetTab === 'ALL' || sheetTab === 'ABSENT') && (
               <div className="report-roster-group">
