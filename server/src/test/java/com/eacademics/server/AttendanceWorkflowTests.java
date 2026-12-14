@@ -1028,4 +1028,89 @@ class AttendanceWorkflowTests {
 
         assertEquals(701L, created.id());
     }
+
+    @Test
+    void allowUnverifiedLocationRequiresValidOtpAndMarksPendingVerification() {
+        FacultyClass facultyClass = buildSampleFacultyClass(17L, 1L, true);
+        when(facultyClassRepository.findByIdWithDetails(17L)).thenReturn(Optional.of(facultyClass));
+        when(sessionRepository.existsByFacultyClassIdAndStatus(eq(17L), any())).thenReturn(false);
+
+        AtomicReference<AttendanceSession> savedSessionRef = new AtomicReference<>();
+        when(sessionRepository.saveAndFlush(any(AttendanceSession.class))).thenAnswer(inv -> {
+            AttendanceSession s = inv.getArgument(0);
+            ReflectionTestUtils.setField(s, "id", 702L);
+            savedSessionRef.set(s);
+            return s;
+        });
+
+        AttendanceSessionResponse started = attendanceSessionService.startSession(
+                new StartAttendanceSessionRequest(
+                        17L, LocalDate.of(2026, 12, 12), LocalTime.of(10, 0), LocalTime.of(11, 0),
+                        SessionType.REGULAR, false, "204", null, null, 5, 24.9225, 86.2225, 250));
+
+        UUID verifiedUserId = UUID.randomUUID();
+        Student verifiedStudent = buildSampleStudent(31L, verifiedUserId, 1L, 1L, "2025-2029",
+                StudentVerificationStatus.VERIFIED);
+
+        UUID secondUserId = UUID.randomUUID();
+        Student secondStudent = buildSampleStudent(32L, secondUserId, 1L, 1L, "2025-2029",
+                StudentVerificationStatus.VERIFIED);
+
+        when(sessionRepository.findByIdWithDetails(702L)).thenAnswer(inv -> Optional.of(savedSessionRef.get()));
+        when(studentRepository.findByUserIdWithDetails(verifiedUserId)).thenReturn(Optional.of(verifiedStudent));
+        when(studentRepository.findByUserIdWithDetails(secondUserId)).thenReturn(Optional.of(secondStudent));
+        when(recordRepository.existsBySessionIdAndStudentId(702L, 31L)).thenReturn(false);
+        when(recordRepository.existsBySessionIdAndStudentId(702L, 32L)).thenReturn(false);
+        when(otpAttemptService.getFailedAttemptCount(eq(702L), any())).thenReturn((short) 0);
+        when(otpAttemptService.getMaxAttempts()).thenReturn(5);
+        when(recordRepository.saveAndFlush(any(AttendanceRecord.class))).thenAnswer(inv -> {
+            AttendanceRecord r = inv.getArgument(0);
+            ReflectionTestUtils.setField(r, "id", 710L);
+            return r;
+        });
+
+        // Strict mode still rejects null GPS even when OTP is valid
+        assertThrows(IllegalArgumentException.class, () -> attendanceSessionService.markAttendance(
+                702L,
+                new MarkAttendanceRequest(verifiedUserId, started.generatedOtp(), null, null, null, null, false, null)));
+
+        // Unverified location still validates OTP strictly
+        when(otpAttemptService.recordFailedAttempt(eq(702L), eq(31L), any(Instant.class))).thenReturn((short) 1);
+        assertThrows(IllegalArgumentException.class, () -> attendanceSessionService.markAttendance(
+                702L,
+                new MarkAttendanceRequest(verifiedUserId, "999999", null, null, null, null, true, "GPS timeout")));
+        verify(otpAttemptService).recordFailedAttempt(eq(702L), eq(31L), any(Instant.class));
+
+        // Valid OTP + null GPS with allowUnverifiedLocation=true saves PENDING_VERIFICATION
+        AttendanceRecordResponse noGpsRecord = attendanceSessionService.markAttendance(
+                702L,
+                new MarkAttendanceRequest(verifiedUserId, started.generatedOtp(), null, null, null, null, true, null));
+
+        assertEquals(AttendanceStatus.PENDING_VERIFICATION, noGpsRecord.status());
+        assertFalse(noGpsRecord.gpsVerified());
+        assertTrue(noGpsRecord.otpVerified());
+        assertNull(noGpsRecord.distanceFromCampusMeters());
+        assertTrue(noGpsRecord.overrideReason().startsWith("Location not verified"));
+
+        // Valid OTP + corrupted out-of-range GPS with allowUnverifiedLocation=true logs measured distance & reason
+        AttendanceRecordResponse corruptedGpsRecord = attendanceSessionService.markAttendance(
+                702L,
+                new MarkAttendanceRequest(
+                        secondUserId,
+                        started.generatedOtp(),
+                        25.0000,
+                        86.3000,
+                        45.0,
+                        Instant.now(),
+                        true,
+                        "Outside campus zone after 3 attempts"));
+
+        assertEquals(AttendanceStatus.PENDING_VERIFICATION, corruptedGpsRecord.status());
+        assertFalse(corruptedGpsRecord.gpsVerified());
+        assertTrue(corruptedGpsRecord.otpVerified());
+        assertNotNull(corruptedGpsRecord.distanceFromCampusMeters());
+        assertTrue(corruptedGpsRecord.distanceFromCampusMeters() > 250.0);
+        assertEquals("Location not verified (Outside campus zone after 3 attempts)",
+                corruptedGpsRecord.overrideReason());
+    }
 }

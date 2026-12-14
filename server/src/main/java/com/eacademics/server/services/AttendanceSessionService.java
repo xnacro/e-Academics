@@ -476,39 +476,75 @@ public class AttendanceSessionService {
                             + otpAttemptService.getMaxAttempts() + " attempts used)");
         }
 
-        validateGpsSignal(request.latitude(), request.longitude(),
-                request.gpsAccuracyMeters(), request.locationCapturedAt(), now);
+        boolean allowUnverifiedLocation = Boolean.TRUE.equals(request.allowUnverifiedLocation());
+        boolean gpsVerified;
+        Double submittedLat = null;
+        Double submittedLng = null;
+        Double submittedAccuracy = null;
+        Double roundedDistanceMeters = null;
+        String reviewNote = null;
 
-        double distanceMeters = calculateDistanceMeters(
-                request.latitude(),
-                request.longitude(),
-                session.getGeofenceLat(),
-                session.getGeofenceLng());
+        if (!allowUnverifiedLocation) {
+            validateGpsSignal(request.latitude(), request.longitude(),
+                    request.gpsAccuracyMeters(), request.locationCapturedAt(), now);
 
-        if (distanceMeters > session.getGeofenceRadiusMeters()) {
-            throw new IllegalArgumentException(
-                    "Location is outside campus attendance zone (" + Math.round(distanceMeters)
-                            + "m away; allowed " + session.getGeofenceRadiusMeters()
-                            + "m). Ask faculty for manual override if you are physically present.");
+            double distanceMeters = calculateDistanceMeters(
+                    request.latitude(),
+                    request.longitude(),
+                    session.getGeofenceLat(),
+                    session.getGeofenceLng());
+
+            if (distanceMeters > session.getGeofenceRadiusMeters()) {
+                throw new IllegalArgumentException(
+                        "Location is outside campus attendance zone (" + Math.round(distanceMeters)
+                                + "m away; allowed " + session.getGeofenceRadiusMeters()
+                                + "m). Ask faculty for manual override if you are physically present.");
+            }
+            gpsVerified = true;
+            submittedLat = request.latitude();
+            submittedLng = request.longitude();
+            submittedAccuracy = request.gpsAccuracyMeters();
+            roundedDistanceMeters = roundTwoDecimals(distanceMeters);
+        } else {
+            gpsVerified = false;
+            if (isValidCoordinatePair(request.latitude(), request.longitude())) {
+                submittedLat = request.latitude();
+                submittedLng = request.longitude();
+                if (request.gpsAccuracyMeters() != null
+                        && Double.isFinite(request.gpsAccuracyMeters())
+                        && request.gpsAccuracyMeters() > 0.0) {
+                    submittedAccuracy = request.gpsAccuracyMeters();
+                }
+                double distanceMeters = calculateDistanceMeters(
+                        request.latitude(),
+                        request.longitude(),
+                        session.getGeofenceLat(),
+                        session.getGeofenceLng());
+                roundedDistanceMeters = roundTwoDecimals(distanceMeters);
+            }
+            reviewNote = buildUnverifiedLocationNote(request.locationFailureReason());
         }
 
-        AttendanceStatus targetStatus = student.getVerificationStatus() == StudentVerificationStatus.VERIFIED
-                ? AttendanceStatus.PRESENT
-                : AttendanceStatus.PENDING_VERIFICATION;
+        AttendanceStatus targetStatus = !gpsVerified
+                ? AttendanceStatus.PENDING_VERIFICATION
+                : (student.getVerificationStatus() == StudentVerificationStatus.VERIFIED
+                        ? AttendanceStatus.PRESENT
+                        : AttendanceStatus.PENDING_VERIFICATION);
 
         short totalAttemptsUsed = (short) Math.min(Short.MAX_VALUE, priorFailedAttempts + 1);
         AttendanceRecord record = AttendanceRecord.createVerifiedSubmission(
                 session,
                 student,
                 targetStatus,
-                request.latitude(),
-                request.longitude(),
-                request.gpsAccuracyMeters(),
-                roundTwoDecimals(distanceMeters),
-                true,
+                submittedLat,
+                submittedLng,
+                submittedAccuracy,
+                roundedDistanceMeters,
+                gpsVerified,
                 true,
                 totalAttemptsUsed,
-                now);
+                now,
+                reviewNote);
 
         AttendanceRecord saved = recordRepository.saveAndFlush(record);
         return AttendanceRecordResponse.from(saved);
@@ -1621,6 +1657,25 @@ public class AttendanceSessionService {
             throw new IllegalArgumentException(
                     "GPS reading is stale (older than " + maxGpsFixAgeSeconds + " seconds); refresh location");
         }
+    }
+
+    private static boolean isValidCoordinatePair(Double lat, Double lng) {
+        return lat != null && lng != null
+                && Double.isFinite(lat) && lat >= -90.0 && lat <= 90.0
+                && Double.isFinite(lng) && lng >= -180.0 && lng <= 180.0;
+    }
+
+    private static String buildUnverifiedLocationNote(String rawFailureReason) {
+        String base = "Location not verified - pending manual review";
+        if (rawFailureReason == null) {
+            return base;
+        }
+        String cleaned = rawFailureReason.trim().replaceAll("\\s+", " ");
+        if (cleaned.isEmpty()) {
+            return base;
+        }
+        String combined = "Location not verified (" + cleaned + ")";
+        return combined.length() <= 250 ? combined : combined.substring(0, 247) + "...";
     }
 
     private int resolveOtpValidityMinutes(Integer requestedMinutes) {

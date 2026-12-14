@@ -102,6 +102,34 @@ public class AttendanceRecord {
             boolean otpVerified,
             short otpAttempts,
             Instant markedAt) {
+        return createVerifiedSubmission(
+                session,
+                student,
+                status,
+                submittedLat,
+                submittedLng,
+                gpsAccuracyMeters,
+                distanceFromCampusMeters,
+                gpsVerified,
+                otpVerified,
+                otpAttempts,
+                markedAt,
+                null);
+    }
+
+    public static AttendanceRecord createVerifiedSubmission(
+            AttendanceSession session,
+            Student student,
+            AttendanceStatus status,
+            Double submittedLat,
+            Double submittedLng,
+            Double gpsAccuracyMeters,
+            Double distanceFromCampusMeters,
+            boolean gpsVerified,
+            boolean otpVerified,
+            short otpAttempts,
+            Instant markedAt,
+            String reviewNote) {
         if (status != AttendanceStatus.PRESENT && status != AttendanceStatus.PENDING_VERIFICATION) {
             throw new IllegalArgumentException(
                     "Self-marked attendance must result in PRESENT or PENDING_VERIFICATION");
@@ -119,6 +147,7 @@ public class AttendanceRecord {
         record.otpVerified = otpVerified;
         record.otpAttempts = otpAttempts;
         record.markedAt = markedAt != null ? markedAt : Instant.now();
+        record.overrideReason = normalizeReason(reviewNote);
         return record;
     }
 

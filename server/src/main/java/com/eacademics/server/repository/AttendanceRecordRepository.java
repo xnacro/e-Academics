@@ -144,6 +144,7 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
             SET ar.status = com.eacademics.server.enums.AttendanceStatus.PRESENT
             WHERE ar.student.id = :studentId
               AND ar.status = com.eacademics.server.enums.AttendanceStatus.PENDING_VERIFICATION
+              AND ar.gpsVerified = true
             """)
     int promotePendingRecordsToPresent(@Param("studentId") Long studentId);
 }
