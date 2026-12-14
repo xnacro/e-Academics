@@ -207,7 +207,7 @@ function CampusRoutes() {
         title={waking ? 'Still getting things ready…' : 'Loading your workspace…'}
         detail={
           waking
-            ? 'This is taking a little longer than usual — please wait a moment or refresh the page.'
+            ? 'This is taking a little longer than usual. Please wait a moment or refresh the page.'
             : 'Verifying your saved session and loading your campus profile.'
         }
       />

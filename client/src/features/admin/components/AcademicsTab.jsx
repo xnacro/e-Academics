@@ -219,7 +219,7 @@ export function AcademicsTab({
                 <tr key={d.id}>
                   <td className="adm-mono"><strong>{d.code}</strong></td>
                   <td>{d.name}</td>
-                  <td className="adm-muted">{d.description || '—'}</td>
+                  <td className="adm-muted">{d.description || '-'}</td>
                   <td>
                     <span className={`adm-badge ${d.active ? 'adm-badge-green' : 'adm-badge-gray'}`}>
                       {d.active ? 'ACTIVE' : 'INACTIVE'}

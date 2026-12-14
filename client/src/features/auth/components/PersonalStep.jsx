@@ -72,7 +72,7 @@ export function PersonalStep({ draft, isGoogle, onChange, onNext, onBack }) {
         <small>
           {draft.avatarUrl
             ? 'Imported from Google. Cover photo & custom upload can be updated later.'
-            : 'Placeholder avatar for now — photo & cover upload coming soon.'}
+            : 'Placeholder avatar for now. Photo & cover upload coming soon.'}
         </small>
         {!draft.avatarUrl && <div className="tone-row" role="group" aria-label="Choose avatar color">
           {AVATAR_TONES.map(tone => <button

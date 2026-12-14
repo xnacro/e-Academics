@@ -714,7 +714,7 @@ export function FacultyLivePanel({
                     <span className="reconcile-kpi-sep" aria-hidden="true">vs</span>
                     <span className="reconcile-kpi">
                       <Icon name="users" />
-                      Count <strong>{hasCount ? reconciliation.physicalHeadcount : '—'}</strong>
+                      Count <strong>{hasCount ? reconciliation.physicalHeadcount : '-'}</strong>
                     </span>
                   </div>
 
@@ -771,7 +771,7 @@ export function FacultyLivePanel({
                       {reconciliation.manualOverrideCount > 0
                         ? ` (${reconciliation.manualOverrideCount} override${reconciliation.manualOverrideCount === 1 ? '' : 's'})`
                         : ''}
-                      {' '}— verify roster
+                      , verify student
                     </span>
                   </p>
                 )}
@@ -1407,9 +1407,9 @@ export function FacultyAcademicPanel({
             {logsModal.logs.map((l) => (
               <div key={l.id} className="campus-history-row">
                 <div>
-                  <strong>{l.action}</strong> ({l.fromStatus || '—'} → {l.toStatus})
+                  <strong>{l.action}</strong> ({l.fromStatus || '-'} → {l.toStatus})
                   <div className="campus-subtext">
-                    {l.actorName} ({l.actorRole}) · {l.remarks || '—'}
+                    {l.actorName} ({l.actorRole}) · {l.remarks || '-'}
                   </div>
                 </div>
                 <span className="campus-subtext">{new Date(l.createdAt).toLocaleString()}</span>

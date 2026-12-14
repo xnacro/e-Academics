@@ -58,7 +58,7 @@ export function StudentEnrollmentCard({
         setNotice('Academic enrollment details updated.')
       } else {
         await submitStudentEnrollment(token, { ...payload, userId })
-        setNotice('Academic profile submitted! Faculty verification is pending — you can mark attendance right away.')
+        setNotice('Academic profile submitted! Faculty verification is pending, and you can mark attendance right away.')
       }
       setEditing(false)
       await onSaved()

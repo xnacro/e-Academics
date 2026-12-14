@@ -79,7 +79,7 @@ export function SessionsTab({
               <option value="">All Classes</option>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {formatClassOptionLabel(c)} — {c.facultyDisplayName}
+                  {formatClassOptionLabel(c)} - {c.facultyDisplayName}
                 </option>
               ))}
             </select>
@@ -167,7 +167,7 @@ export function SessionsTab({
                     </td>
                     <td>
                       <div><strong>{s.subjectName}</strong></div>
-                      <div className="adm-muted">{s.roomLabel || 'No room'} · {s.topicCovered || '—'}</div>
+                      <div className="adm-muted">{s.roomLabel || 'No room'} · {s.topicCovered || '-'}</div>
                     </td>
                     <td>{s.facultyDisplayName}</td>
                     <td>
@@ -186,7 +186,7 @@ export function SessionsTab({
                         {s.classModeLabel}
                       </span>
                     </td>
-                    <td>{s.physicalHeadcount ?? '—'}</td>
+                    <td>{s.physicalHeadcount ?? '-'}</td>
                     <td>
                       <span
                         className={`adm-badge ${

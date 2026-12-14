@@ -164,7 +164,7 @@ export function PeopleTab({
             >
               <option value="">All Departments</option>
               {departments.map((d) => (
-                <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                <option key={d.id} value={d.id}>{d.code} - {d.name}</option>
               ))}
             </select>
             <select
@@ -365,7 +365,7 @@ export function PeopleTab({
                         {s.verificationStatus}
                       </span>
                     </td>
-                    <td className="adm-muted">{s.verifiedByName || '—'}</td>
+                    <td className="adm-muted">{s.verifiedByName || '-'}</td>
                     <td>
                       {s.cr ? (
                         <span className="adm-badge adm-badge-purple">CR</span>
@@ -533,7 +533,7 @@ export function PeopleTab({
                       <td><strong>{l.action}</strong></td>
                       <td className="adm-muted">{l.fromStatus || 'NEW'} → {l.toStatus}</td>
                       <td>{l.actorName} ({l.actorRole})</td>
-                      <td className="adm-muted">{l.remarks || '—'}</td>
+                      <td className="adm-muted">{l.remarks || '-'}</td>
                     </tr>
                   ))}
                 </tbody>

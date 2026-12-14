@@ -52,7 +52,7 @@ function resolveProfileRole(student, faculty) {
 }
 
 function shortBatch(batchLabel) {
-  if (!batchLabel || batchLabel.length !== 9) return batchLabel || '—'
+  if (!batchLabel || batchLabel.length !== 9) return batchLabel || '-'
   return `${batchLabel.slice(0, 4)}-${batchLabel.slice(7, 9)}`
 }
 
@@ -438,7 +438,7 @@ export function ProfileTab({
               className="solo-textarea"
               rows={4}
               maxLength={1000}
-              placeholder="Share your skills, interests, projects, or societies — just like LinkedIn & Instagram."
+              placeholder="Share your skills, interests, projects, or societies, just like LinkedIn & Instagram."
               value={form.bio}
               onChange={(e) => setForm((f) => ({ ...f, bio: e.target.value }))}
             />

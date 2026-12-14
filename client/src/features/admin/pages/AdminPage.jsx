@@ -421,7 +421,7 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
                           <tr key={l.id}>
                             <td><span className="adm-badge adm-badge-gray">{l.action}</span></td>
                             <td className="adm-mono">{l.targetType}</td>
-                            <td className="adm-muted">{l.summary || '—'}</td>
+                            <td className="adm-muted">{l.summary || '-'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -511,7 +511,7 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
                         </td>
                         <td><span className="adm-badge adm-badge-blue">{l.action}</span></td>
                         <td className="adm-mono">{l.targetType} #{l.targetId}</td>
-                        <td>{l.summary || '—'}</td>
+                        <td>{l.summary || '-'}</td>
                       </tr>
                     ))
                   )}

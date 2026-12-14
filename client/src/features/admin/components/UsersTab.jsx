@@ -227,7 +227,7 @@ export function UsersTab({
                   <tr key={u.userId}>
                     <td>
                       <div><strong>{u.displayName || u.username || 'Unnamed User'}</strong></div>
-                      <div className="adm-muted">{u.email || '—'}</div>
+                      <div className="adm-muted">{u.email || '-'}</div>
                       {u.username && <div className="adm-mono adm-muted">@{u.username}</div>}
                     </td>
                     <td>
@@ -279,7 +279,7 @@ export function UsersTab({
                       </div>
                     </td>
                     <td>
-                      <div>{u.collegeName || '—'}</div>
+                      <div>{u.collegeName || '-'}</div>
                       <div className="adm-muted">
                         {u.student
                           ? [
@@ -290,7 +290,7 @@ export function UsersTab({
                             ]
                               .filter(Boolean)
                               .join(' · ')
-                          : u.branch || '—'}
+                          : u.branch || '-'}
                       </div>
                     </td>
                     <td>
@@ -366,11 +366,11 @@ export function UsersTab({
                         <div><strong>{a.displayName}</strong></div>
                         <div className="adm-mono adm-muted">{a.loginId}</div>
                       </td>
-                      <td className="adm-muted">{a.assignedByName || '—'}</td>
+                      <td className="adm-muted">{a.assignedByName || '-'}</td>
                       <td className="adm-muted">
                         {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString() : 'Never'}
                       </td>
-                      <td className="adm-muted">{a.notes || '—'}</td>
+                      <td className="adm-muted">{a.notes || '-'}</td>
                       <td>
                         <span className={`adm-badge ${a.active ? 'adm-badge-green' : 'adm-badge-gray'}`}>
                           {a.active ? 'ACTIVE' : 'REVOKED'}
@@ -429,7 +429,7 @@ export function UsersTab({
                   onChange={(e) => setFacultyForm({ ...facultyForm, departmentId: e.target.value })}
                 >
                   {activeDepartments.map((d) => (
-                    <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                    <option key={d.id} value={d.id}>{d.code} - {d.name}</option>
                   ))}
                 </select>
               </div>
