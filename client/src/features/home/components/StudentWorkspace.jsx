@@ -22,6 +22,14 @@ import { StudentEnrollmentCard } from './StudentEnrollmentCard'
 
 const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
 const SUBJECT_TONES = ['blue', 'purple', 'amber']
+const LOCATION_RETRY_LIMIT = 3
+
+function isLocationFailureError(err) {
+  if (!err) return false
+  if (err.locationCode === 'PERMISSION_DENIED') return false
+  if (err.locationCode === 'GPS_UNAVAILABLE') return true
+  return /location|outside campus attendance zone|gps/i.test(String(err.message || ''))
+}
 
 export function StudentLiveSessionsCard({
   token,
@@ -35,6 +43,7 @@ export function StudentLiveSessionsCard({
   const [otp, setOtp] = useState('')
   const [busyId, setBusyId] = useState(null)
   const [feedback, setFeedback] = useState(null)
+  const [gpsFailBySession, setGpsFailBySession] = useState({})
 
   if (!student) {
     return null
@@ -44,31 +53,110 @@ export function StudentLiveSessionsCard({
   const branchShort = formatBranchShort(student.departmentName || student.departmentCode)
   const sessionShort = shortBatch(student.batchLabel)
 
+  function clearGpsFailure(sessionId) {
+    setGpsFailBySession((prev) => {
+      if (!prev[sessionId]) return prev
+      const next = { ...prev }
+      delete next[sessionId]
+      return next
+    })
+  }
+
+  function showMarkSuccess(record) {
+    const distanceSuffix = record.distanceFromCampusMeters != null
+      ? ` (${Math.round(record.distanceFromCampusMeters)}m from campus)`
+      : ''
+    const statusText = !record.gpsVerified
+      ? `Submitted for faculty review (location not verified).${distanceSuffix}`
+      : record.status === 'PENDING_VERIFICATION'
+        ? `Marked! Will auto-confirm once faculty approves.${distanceSuffix}`
+        : `Attendance marked ${record.status}!${distanceSuffix}`
+    setFeedback({ type: 'success', message: statusText })
+  }
+
   async function submitMark(event, sessionId) {
-    event.preventDefault()
+    if (event) event.preventDefault()
     if (busyId) return
+    const trimmedOtp = otp.trim()
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      setFeedback({ type: 'error', message: 'Enter the 6-digit attendance OTP first.' })
+      return
+    }
+    setBusyId(sessionId)
+    setFeedback(null)
+    let capturedGps = null
+    try {
+      capturedGps = await captureBrowserLocation()
+      const record = await markAttendance(token, sessionId, {
+        studentUserId: userId,
+        otp: trimmedOtp,
+        ...capturedGps,
+      })
+      clearGpsFailure(sessionId)
+      showMarkSuccess(record)
+      setOtp('')
+      setSelectedSessionId(null)
+      await onAttendanceMarked()
+    } catch (err) {
+      if (err.message && /auto-closed|not open|already been recorded/i.test(err.message)) {
+        clearGpsFailure(sessionId)
+        setFeedback({ type: 'error', message: err.message })
+        try {
+          await onAttendanceMarked()
+        } catch {
+          // keep error feedback visible
+        }
+      } else if (isLocationFailureError(err)) {
+        const nextCount = (gpsFailBySession[sessionId]?.count || 0) + 1
+        setGpsFailBySession((prev) => ({
+          ...prev,
+          [sessionId]: {
+            count: nextCount,
+            lastReason: err.message || 'Location verification failed',
+            lastGps: capturedGps,
+          },
+        }))
+        const retryMsg = nextCount >= LOCATION_RETRY_LIMIT
+          ? 'We cannot verify your location after 3 attempts. Confirm below if you want to submit for manual faculty review.'
+          : `${err.message} (Location attempt ${nextCount} of ${LOCATION_RETRY_LIMIT})`
+        setFeedback({ type: 'error', message: retryMsg })
+      } else {
+        setFeedback({ type: 'error', message: err.message })
+      }
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function submitUnverifiedMark(sessionId) {
+    if (busyId) return
+    const trimmedOtp = otp.trim()
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      setFeedback({ type: 'error', message: 'Enter the 6-digit OTP first before marking for review.' })
+      return
+    }
+    const failInfo = gpsFailBySession[sessionId]
     setBusyId(sessionId)
     setFeedback(null)
     try {
-      const gps = await captureBrowserLocation()
       const record = await markAttendance(token, sessionId, {
         studentUserId: userId,
-        otp: otp.trim(),
-        ...gps,
+        otp: trimmedOtp,
+        ...(failInfo?.lastGps || {}),
+        allowUnverifiedLocation: true,
+        locationFailureReason: String(
+          failInfo?.lastReason || 'Location failed after 3 attempts',
+        ).slice(0, 190),
       })
-      const statusText = record.status === 'PENDING_VERIFICATION'
-        ? 'Marked! Will auto-confirm once faculty approves.'
-        : `Attendance marked ${record.status}!`
-      setFeedback({
-        type: 'success',
-        message: `${statusText} (${Math.round(record.distanceFromCampusMeters || 0)}m from campus).`,
-      })
+      clearGpsFailure(sessionId)
+      showMarkSuccess(record)
       setOtp('')
       setSelectedSessionId(null)
       await onAttendanceMarked()
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
-      if (err.message && /auto-closed|not open/i.test(err.message)) {
+      if (err.message && /auto-closed|not open|already been recorded/i.test(err.message)) {
+        clearGpsFailure(sessionId)
         try {
           await onAttendanceMarked()
         } catch {
@@ -154,6 +242,8 @@ export function StudentLiveSessionsCard({
             const existing = markedBySession.get(session.id)
             const singleSession = !existing && openSessions.length === 1
             const isOpen = selectedSessionId === session.id || singleSession
+            const gpsFailInfo = gpsFailBySession[session.id]
+            const showUnverifiedConfirm = !existing && isOpen && (gpsFailInfo?.count || 0) >= LOCATION_RETRY_LIMIT
             return (
               <div key={session.id} className="campus-session-box">
                 <div className="campus-session-top">
@@ -203,24 +293,65 @@ export function StudentLiveSessionsCard({
                 </div>
 
                 {!existing && isOpen && (
-                  <form className="campus-otp-row" onSubmit={(e) => submitMark(e, session.id)}>
-                    <input
-                      className="solo-input campus-mono campus-otp-input"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      pattern="[0-9]{6}"
-                      maxLength={6}
-                      required
-                      placeholder="6-digit OTP"
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value.replace(/\D+/g, '').slice(0, 6))}
-                    />
-                    <button type="submit" className="pill-btn primary" disabled={busyId === session.id}>
-                      <Icon name={busyId === session.id ? 'mapPin' : 'shieldCheck'} />
-                      {busyId === session.id ? 'Verifying…' : 'Verify & Check In'}
-                    </button>
-                  </form>
+                  <>
+                    <form className="campus-otp-row" onSubmit={(e) => submitMark(e, session.id)}>
+                      <input
+                        className="solo-input campus-mono campus-otp-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        required
+                        placeholder="6-digit OTP"
+                        value={otp}
+                        onChange={(e) => setOtp(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                      />
+                      <button type="submit" className="pill-btn primary" disabled={busyId === session.id}>
+                        <Icon name={busyId === session.id ? 'mapPin' : 'shieldCheck'} />
+                        {busyId === session.id
+                          ? 'Verifying...'
+                          : gpsFailInfo?.count > 0 && gpsFailInfo.count < LOCATION_RETRY_LIMIT
+                            ? `Retry Check In (${gpsFailInfo.count}/${LOCATION_RETRY_LIMIT})`
+                            : 'Verify & Check In'}
+                      </button>
+                    </form>
+
+                    {showUnverifiedConfirm && (
+                      <div className="campus-location-confirm" role="region" aria-label="Unverified location confirmation">
+                        <div className="campus-location-confirm-head">
+                          <Icon name="mapPin" />
+                          <div>
+                            <strong>We cannot verify your location. Do you really want to mark your attendance?</strong>
+                            <p>
+                              Location checks failed {gpsFailInfo.count} times. You can still submit your OTP for manual
+                              faculty review, and it will be highlighted as Location not verified.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="campus-location-confirm-actions">
+                          <button
+                            type="button"
+                            className="pill-btn primary compact"
+                            disabled={busyId === session.id}
+                            onClick={() => submitUnverifiedMark(session.id)}
+                          >
+                            <Icon name="shieldCheck" />
+                            {busyId === session.id ? 'Submitting...' : 'Yes, Mark for Review'}
+                          </button>
+                          <button
+                            type="button"
+                            className="pill-btn secondary compact"
+                            disabled={busyId === session.id}
+                            onClick={() => submitMark(null, session.id)}
+                          >
+                            <Icon name="refresh" />
+                            Retry GPS
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )

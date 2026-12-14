@@ -110,7 +110,9 @@ export const downloadFacultyCsv = (token, filters = {}) =>
 export function captureBrowserLocation() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
-      reject(new Error('GPS location is unavailable in this browser.'))
+      const error = new Error('GPS location is unavailable in this browser.')
+      error.locationCode = 'GPS_UNAVAILABLE'
+      reject(error)
       return
     }
     navigator.geolocation.getCurrentPosition(
@@ -124,9 +126,13 @@ export function captureBrowserLocation() {
       },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
-          reject(new Error('Allow location access to verify you are on campus before marking attendance.'))
+          const error = new Error('Allow location access to verify you are on campus before marking attendance.')
+          error.locationCode = 'PERMISSION_DENIED'
+          reject(error)
         } else {
-          reject(new Error('Unable to read your current GPS fix. Move near a window or try again.'))
+          const error = new Error('Unable to read your current GPS fix. Move near a window or try again.')
+          error.locationCode = 'GPS_UNAVAILABLE'
+          reject(error)
         }
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 },
