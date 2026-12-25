@@ -168,6 +168,9 @@ export function UsersTab({
   return (
     <>
       <div className="adm-card">
+        {(busyKey === 'search' || busyKey.startsWith('acct-')) && (
+          <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+        )}
         <div className="adm-card-header">
           <h3 className="adm-title">Users ({users.length})</h3>
           <div className="adm-row">
@@ -201,7 +204,8 @@ export function UsersTab({
               disabled={busyKey === 'search'}
               onClick={() => applySearch()}
             >
-              Search
+              {busyKey === 'search' && <span className="adm-spinner is-sm" aria-hidden="true" />}
+              {busyKey === 'search' ? 'Searching...' : 'Search'}
             </button>
           </div>
         </div>
@@ -224,7 +228,7 @@ export function UsersTab({
                 </tr>
               ) : (
                 users.map((u) => (
-                  <tr key={u.userId}>
+                  <tr key={u.userId} className={busyKey === 'acct-' + u.userId ? 'adm-row-updating' : ''}>
                     <td>
                       <div><strong>{u.displayName || u.username || 'Unnamed User'}</strong></div>
                       <div className="adm-muted">{u.email || '-'}</div>
@@ -312,7 +316,8 @@ export function UsersTab({
                             disabled={busyKey === 'acct-' + u.userId}
                             onClick={() => handleAccountStatus(u, 'SUSPENDED')}
                           >
-                            Suspend
+                            {busyKey === 'acct-' + u.userId && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                            {busyKey === 'acct-' + u.userId ? 'Updating...' : 'Suspend'}
                           </button>
                         ) : (
                           <button
@@ -321,7 +326,8 @@ export function UsersTab({
                             disabled={busyKey === 'acct-' + u.userId}
                             onClick={() => handleAccountStatus(u, 'ACTIVE')}
                           >
-                            Activate
+                            {busyKey === 'acct-' + u.userId && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                            {busyKey === 'acct-' + u.userId ? 'Updating...' : 'Activate'}
                           </button>
                         )}
                       </div>
@@ -336,6 +342,9 @@ export function UsersTab({
 
       {access.superAdmin && (
         <div className="adm-card">
+          {busyKey.startsWith('admin-') && (
+            <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+          )}
           <div className="adm-card-header">
             <h3 className="adm-title">Admins ({managedAdmins.length})</h3>
             <button type="button" className="adm-btn adm-btn-primary" onClick={openCreateAdminModal}>
@@ -361,7 +370,7 @@ export function UsersTab({
                   </tr>
                 ) : (
                   managedAdmins.map((a) => (
-                    <tr key={a.id}>
+                    <tr key={a.id} className={busyKey === 'admin-' + a.id ? 'adm-row-updating' : ''}>
                       <td>
                         <div><strong>{a.displayName}</strong></div>
                         <div className="adm-mono adm-muted">{a.loginId}</div>
@@ -394,7 +403,8 @@ export function UsersTab({
                             disabled={busyKey === 'admin-' + a.id}
                             onClick={() => handleAdminToggle(a)}
                           >
-                            {a.active ? 'Revoke' : 'Restore'}
+                            {busyKey === 'admin-' + a.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                            {busyKey === 'admin-' + a.id ? 'Updating...' : a.active ? 'Revoke' : 'Restore'}
                           </button>
                         </div>
                       </td>
@@ -410,6 +420,9 @@ export function UsersTab({
       {facultyTarget && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal">
+            {busyKey === 'assign-faculty' && (
+              <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+            )}
             <div className="adm-card-header">
               <h3 className="adm-title">Assign Faculty Role</h3>
               <button type="button" className="adm-btn adm-btn-sm" onClick={() => setFacultyTarget(null)}>
@@ -458,6 +471,7 @@ export function UsersTab({
                   Cancel
                 </button>
                 <button type="submit" className="adm-btn adm-btn-primary" disabled={busyKey === 'assign-faculty'}>
+                  {busyKey === 'assign-faculty' && <span className="adm-spinner is-sm" aria-hidden="true" />}
                   {busyKey === 'assign-faculty' ? 'Saving...' : 'Assign Faculty'}
                 </button>
               </div>
@@ -469,6 +483,9 @@ export function UsersTab({
       {showCreateAdmin && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal">
+            {busyKey === 'grant-admin' && (
+              <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+            )}
             <div className="adm-card-header">
               <h3 className="adm-title">Create Admin</h3>
               <button type="button" className="adm-btn adm-btn-sm" onClick={() => setShowCreateAdmin(false)}>
@@ -522,6 +539,7 @@ export function UsersTab({
                   Cancel
                 </button>
                 <button type="submit" className="adm-btn adm-btn-primary" disabled={busyKey === 'grant-admin'}>
+                  {busyKey === 'grant-admin' && <span className="adm-spinner is-sm" aria-hidden="true" />}
                   {busyKey === 'grant-admin' ? 'Creating...' : 'Create Admin'}
                 </button>
               </div>
@@ -533,6 +551,9 @@ export function UsersTab({
       {passwordTarget && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal">
+            {busyKey === 'reset-pwd-' + passwordTarget.id && (
+              <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+            )}
             <div className="adm-card-header">
               <h3 className="adm-title">Reset Password</h3>
               <button type="button" className="adm-btn adm-btn-sm" onClick={() => setPasswordTarget(null)}>
@@ -564,7 +585,10 @@ export function UsersTab({
                   className="adm-btn adm-btn-primary"
                   disabled={busyKey === 'reset-pwd-' + passwordTarget.id}
                 >
-                  Save Password
+                  {busyKey === 'reset-pwd-' + passwordTarget.id && (
+                    <span className="adm-spinner is-sm" aria-hidden="true" />
+                  )}
+                  {busyKey === 'reset-pwd-' + passwordTarget.id ? 'Saving...' : 'Save Password'}
                 </button>
               </div>
             </form>

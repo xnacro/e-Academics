@@ -137,10 +137,12 @@ export function PeopleTab({
 
   async function openLogs(student) {
     setBusyKey('logs-' + student.id)
+    setLogsModal({ student, loading: true, logs: [] })
     try {
       const logs = await getStudentVerificationLogs(token, student.id)
-      setLogsModal({ student, logs })
+      setLogsModal({ student, loading: false, logs })
     } catch (err) {
+      setLogsModal(null)
       onNotify('error', err.message)
     } finally {
       setBusyKey('')
@@ -150,6 +152,9 @@ export function PeopleTab({
   return (
     <>
       <div className="adm-card">
+        {busyKey.startsWith('fac-') && (
+          <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+        )}
         <div className="adm-card-header">
           <div>
             <h3 className="adm-title">Faculty Members & Requests ({filteredFaculty.length})</h3>
@@ -201,7 +206,7 @@ export function PeopleTab({
                 </tr>
               ) : (
                 filteredFaculty.map((f) => (
-                  <tr key={f.id}>
+                  <tr key={f.id} className={busyKey === 'fac-' + f.id ? 'adm-row-updating' : ''}>
                     <td>
                       <div><strong>{f.displayName || f.username}</strong></div>
                       <div className="adm-muted">{f.email}</div>
@@ -262,7 +267,8 @@ export function PeopleTab({
                           disabled={busyKey === 'fac-' + f.id}
                           onClick={() => handleToggleFaculty(f)}
                         >
-                          {f.active ? 'Deactivate' : 'Activate'}
+                          {busyKey === 'fac-' + f.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                          {busyKey === 'fac-' + f.id ? 'Updating...' : f.active ? 'Deactivate' : 'Activate'}
                         </button>
                       </div>
                     </td>
@@ -275,6 +281,9 @@ export function PeopleTab({
       </div>
 
       <div className="adm-card">
+        {(busyKey.startsWith('cr-') || busyKey.startsWith('verify-') || busyKey.startsWith('logs-')) && (
+          <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+        )}
         <div className="adm-card-header">
           <div>
             <h3 className="adm-title">Students, Verification & CR Permissions ({filteredStudents.length})</h3>
@@ -336,7 +345,7 @@ export function PeopleTab({
                 </tr>
               ) : (
                 filteredStudents.map((s) => (
-                  <tr key={s.id}>
+                  <tr key={s.id} className={busyKey === 'cr-' + s.id ? 'adm-row-updating' : ''}>
                     <td>
                       <div className="adm-mono"><strong>{s.rollNumber}</strong></div>
                       {s.registrationNumber && (
@@ -402,7 +411,8 @@ export function PeopleTab({
                             disabled={busyKey === 'cr-' + s.id}
                             onClick={() => handleToggleCr(s)}
                           >
-                            {s.cr ? 'Remove CR' : 'Make CR'}
+                            {busyKey === 'cr-' + s.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                            {busyKey === 'cr-' + s.id ? 'Updating...' : s.cr ? 'Remove CR' : 'Make CR'}
                           </button>
                         )}
                         <button
@@ -411,7 +421,8 @@ export function PeopleTab({
                           disabled={busyKey === 'logs-' + s.id}
                           onClick={() => openLogs(s)}
                         >
-                          Logs
+                          {busyKey === 'logs-' + s.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                          {busyKey === 'logs-' + s.id ? 'Loading...' : 'Logs'}
                         </button>
                       </div>
                     </td>
@@ -426,6 +437,9 @@ export function PeopleTab({
       {facultyReview && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal">
+            {busyKey === 'fac-verify-' + facultyReview.id && (
+              <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+            )}
             <div className="adm-card-header">
               <h3 className="adm-title">
                 {facultyApproved ? 'Approve Faculty Access' : 'Reject Faculty Request'}
@@ -456,7 +470,14 @@ export function PeopleTab({
                   className={`adm-btn ${facultyApproved ? 'adm-btn-success' : 'adm-btn-danger'}`}
                   disabled={busyKey === 'fac-verify-' + facultyReview.id}
                 >
-                  {facultyApproved ? 'Confirm Approve' : 'Confirm Reject'}
+                  {busyKey === 'fac-verify-' + facultyReview.id && (
+                    <span className="adm-spinner is-sm" aria-hidden="true" />
+                  )}
+                  {busyKey === 'fac-verify-' + facultyReview.id
+                    ? 'Saving...'
+                    : facultyApproved
+                      ? 'Confirm Approve'
+                      : 'Confirm Reject'}
                 </button>
               </div>
             </form>
@@ -467,6 +488,9 @@ export function PeopleTab({
       {reviewTarget && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal">
+            {busyKey === 'verify-' + reviewTarget.id && (
+              <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+            )}
             <div className="adm-card-header">
               <h3 className="adm-title">
                 {reviewApproved ? 'Verify Student Enrollment' : 'Reject Student Enrollment'}
@@ -498,7 +522,14 @@ export function PeopleTab({
                   className={`adm-btn ${reviewApproved ? 'adm-btn-success' : 'adm-btn-danger'}`}
                   disabled={busyKey === 'verify-' + reviewTarget.id}
                 >
-                  {reviewApproved ? 'Confirm Verify' : 'Confirm Reject'}
+                  {busyKey === 'verify-' + reviewTarget.id && (
+                    <span className="adm-spinner is-sm" aria-hidden="true" />
+                  )}
+                  {busyKey === 'verify-' + reviewTarget.id
+                    ? 'Saving...'
+                    : reviewApproved
+                      ? 'Confirm Verify'
+                      : 'Confirm Reject'}
                 </button>
               </div>
             </form>
@@ -509,36 +540,46 @@ export function PeopleTab({
       {logsModal && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal" style={{ maxWidth: 680 }}>
+            {logsModal.loading && (
+              <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+            )}
             <div className="adm-card-header">
               <h3 className="adm-title">Verification History · {logsModal.student.rollNumber}</h3>
               <button type="button" className="adm-btn adm-btn-sm" onClick={() => setLogsModal(null)}>
                 Close
               </button>
             </div>
-            <div className="adm-table-wrap">
-              <table className="adm-table">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Action</th>
-                    <th>Transition</th>
-                    <th>Actor</th>
-                    <th>Remarks</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {logsModal.logs.map((l) => (
-                    <tr key={l.id}>
-                      <td className="adm-muted">{new Date(l.createdAt).toLocaleString()}</td>
-                      <td><strong>{l.action}</strong></td>
-                      <td className="adm-muted">{l.fromStatus || 'NEW'} → {l.toStatus}</td>
-                      <td>{l.actorName} ({l.actorRole})</td>
-                      <td className="adm-muted">{l.remarks || '-'}</td>
+            {logsModal.loading ? (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 0' }}>
+                <span className="adm-spinner" style={{ color: '#2563eb' }} aria-hidden="true" />
+                <span className="adm-muted">Loading verification history...</span>
+              </div>
+            ) : (
+              <div className="adm-table-wrap">
+                <table className="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Action</th>
+                      <th>Transition</th>
+                      <th>Actor</th>
+                      <th>Remarks</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {logsModal.logs.map((l) => (
+                      <tr key={l.id}>
+                        <td className="adm-muted">{new Date(l.createdAt).toLocaleString()}</td>
+                        <td><strong>{l.action}</strong></td>
+                        <td className="adm-muted">{l.fromStatus || 'NEW'} → {l.toStatus}</td>
+                        <td>{l.actorName} ({l.actorRole})</td>
+                        <td className="adm-muted">{l.remarks || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

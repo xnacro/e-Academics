@@ -25,6 +25,7 @@ export function AdminLoginScreen({ onLogin }) {
   return (
     <div className="adm-login-wrap">
       <div className="adm-login-card">
+        {busy && <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>}
         <h2 style={{ margin: '0 0 14px', fontSize: 18 }}>e-Campus Admin</h2>
 
         {error && (
@@ -62,6 +63,7 @@ export function AdminLoginScreen({ onLogin }) {
           </div>
 
           <button className="adm-btn adm-btn-primary" type="submit" disabled={busy}>
+            {busy && <span className="adm-spinner" aria-hidden="true" />}
             {busy ? 'Signing in...' : 'Sign In'}
           </button>
         </form>

@@ -51,6 +51,7 @@ export function SessionsTab({
   return (
     <>
       <div className="adm-card">
+        {busy && <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>}
         <div className="adm-card-header">
           <div>
             <h3 className="adm-title">Attendance Sessions & Excel/CSV Export ({sessions.length})</h3>
@@ -64,6 +65,7 @@ export function SessionsTab({
             disabled={busy === 'export'}
             onClick={handleExportCsv}
           >
+            {busy === 'export' && <span className="adm-spinner is-sm" aria-hidden="true" />}
             {busy === 'export' ? 'Exporting...' : 'Download Excel CSV'}
           </button>
         </div>
@@ -136,7 +138,8 @@ export function SessionsTab({
             disabled={busy === 'filter'}
             onClick={() => applyFilters()}
           >
-            Apply Filters
+            {busy === 'filter' && <span className="adm-spinner is-sm" aria-hidden="true" />}
+            {busy === 'filter' ? 'Filtering...' : 'Apply Filters'}
           </button>
         </div>
 

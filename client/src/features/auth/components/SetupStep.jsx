@@ -76,7 +76,12 @@ export function SetupStep({ draft, isGoogle, googleToken, onChange, onSubmit, on
         <span>
           Username <em className="req">Required</em>
         </span>
-        {availability.status === 'checking' && <span className="status-tag">Checking…</span>}
+        {availability.status === 'checking' && (
+          <span className="status-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span className="auth-spinner is-sm" aria-hidden="true" />
+            Checking...
+          </span>
+        )}
         {availability.status === 'available' && <span className="status-tag ok">Available</span>}
         {availability.status === 'taken' && <span className="status-tag warn">Already taken</span>}
       </label>
@@ -225,9 +230,12 @@ export function SetupStep({ draft, isGoogle, googleToken, onChange, onSubmit, on
 
     {displayError && <p className="notice error-notice" role="alert">{displayError}</p>}
 
+    {busy && <div className="auth-async-track" aria-hidden="true"><span className="auth-async-bar" /></div>}
+
     <button className="action primary" disabled={busy}>
-      {busy ? 'Creating account…' : (isGoogle ? 'Finish setup' : 'Create account')}
-      <Icon name="arrow" />
+      {busy && <span className="auth-spinner" aria-hidden="true" />}
+      {busy ? (isGoogle ? 'Finishing setup...' : 'Creating account...') : (isGoogle ? 'Finish setup' : 'Create account')}
+      {!busy && <Icon name="arrow" />}
     </button>
     <button type="button" className="text-action" disabled={busy} onClick={onBack}>Back</button>
   </form>

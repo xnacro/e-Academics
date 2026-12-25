@@ -5,6 +5,7 @@ import {
   submitFacultySelfRequest,
   updateFacultySelfRequest,
 } from '../services/campusApi'
+import { ButtonSpinner, CardAsyncRibbon } from './CampusLoader'
 import { StudentEnrollmentCard } from './StudentEnrollmentCard'
 
 export function RoleOnboardingCard({
@@ -14,6 +15,7 @@ export function RoleOnboardingCard({
   departments,
   semesters,
   onSaved,
+  onNotify,
 }) {
   const [selectedRole, setSelectedRole] = useState(pendingFaculty ? 'faculty' : '')
   const [editingFaculty, setEditingFaculty] = useState(!pendingFaculty)
@@ -56,9 +58,11 @@ export function RoleOnboardingCard({
       if (pendingFaculty) {
         await updateFacultySelfRequest(token, payload)
         setNotice('Faculty verification request updated and resubmitted.')
+        if (onNotify) onNotify('success', 'Faculty request resubmitted')
       } else {
         await submitFacultySelfRequest(token, payload)
         setNotice('Faculty request sent to Campus Admin for approval.')
+        if (onNotify) onNotify('success', 'Faculty request sent to Admin')
       }
       setEditingFaculty(false)
       await onSaved()
@@ -78,6 +82,7 @@ export function RoleOnboardingCard({
       await cancelFacultySelfRequest(token)
       setSelectedRole('')
       setEditingFaculty(true)
+      if (onNotify) onNotify('info', 'Switched role selection')
       await onSaved()
     } catch (err) {
       setError(err.message)
@@ -90,6 +95,7 @@ export function RoleOnboardingCard({
     const rejected = pendingFaculty.verificationStatus === 'REJECTED'
     return (
       <div className="bento-card campus-live-card">
+        <CardAsyncRibbon active={busy} label="Switching role..." />
         <div className="home-section-head">
           <div>
             <h3>{rejected ? 'Faculty Request Rejected' : 'Pending Admin Approval'}</h3>
@@ -127,8 +133,8 @@ export function RoleOnboardingCard({
             Edit
           </button>
           <button type="button" className="pill-btn danger-soft compact" disabled={busy} onClick={handleCancelFacultyRequest}>
-            <Icon name="cap" />
-            {busy ? 'Switching…' : 'Switch to Student'}
+            {busy ? <ButtonSpinner size="sm" /> : <Icon name="cap" />}
+            {busy ? 'Switching role...' : 'Switch to Student'}
           </button>
         </div>
       </div>
@@ -138,6 +144,7 @@ export function RoleOnboardingCard({
   if (!pendingFaculty && !selectedRole) {
     return (
       <div className="bento-card campus-live-card">
+        <CardAsyncRibbon active={busy} label="Switching role..." />
         <div className="home-section-head">
           <div>
             <h3>Choose Your Campus Role</h3>
@@ -201,6 +208,7 @@ export function RoleOnboardingCard({
           departments={departments}
           semesters={semesters}
           onSaved={onSaved}
+          onNotify={onNotify}
         />
       </div>
     )
@@ -208,6 +216,10 @@ export function RoleOnboardingCard({
 
   return (
     <form className="bento-card campus-form" onSubmit={handleFacultySubmit}>
+      <CardAsyncRibbon
+        active={busy}
+        label={pendingFaculty ? 'Updating faculty request...' : 'Submitting faculty request...'}
+      />
       <div className="home-section-head">
         <div>
           <h3>{pendingFaculty ? 'Update Faculty Access Request' : 'Request Faculty Access'}</h3>
@@ -279,7 +291,8 @@ export function RoleOnboardingCard({
       {departments.length > 0 && (
         <div className="profile-actions-row">
           <button type="submit" className="pill-btn primary" disabled={busy}>
-            {busy ? 'Submitting…' : pendingFaculty ? 'Update & Resubmit' : 'Submit Faculty Request'}
+            {busy && <ButtonSpinner size="sm" />}
+            {busy ? (pendingFaculty ? 'Resubmitting...' : 'Sending request...') : (pendingFaculty ? 'Update & Resubmit' : 'Submit Faculty Request')}
           </button>
         </div>
       )}

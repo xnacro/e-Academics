@@ -165,6 +165,9 @@ export function AcademicsTab({
   return (
     <>
       <div className="adm-card">
+        {(busy === 'dept-create' || busy.startsWith('dept-')) && (
+          <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+        )}
         <div className="adm-card-header">
           <h3 className="adm-title">Departments ({departments.length})</h3>
         </div>
@@ -199,7 +202,8 @@ export function AcademicsTab({
             />
           </div>
           <button type="submit" className="adm-btn adm-btn-primary" disabled={busy === 'dept-create'}>
-            Add Department
+            {busy === 'dept-create' && <span className="adm-spinner is-sm" aria-hidden="true" />}
+            {busy === 'dept-create' ? 'Adding...' : 'Add Department'}
           </button>
         </form>
 
@@ -216,7 +220,7 @@ export function AcademicsTab({
             </thead>
             <tbody>
               {departments.map((d) => (
-                <tr key={d.id}>
+                <tr key={d.id} className={busy === 'dept-' + d.id ? 'adm-row-updating' : ''}>
                   <td className="adm-mono"><strong>{d.code}</strong></td>
                   <td>{d.name}</td>
                   <td className="adm-muted">{d.description || '-'}</td>
@@ -240,7 +244,8 @@ export function AcademicsTab({
                         disabled={busy === 'dept-' + d.id}
                         onClick={() => handleToggleDept(d)}
                       >
-                        {d.active ? 'Deactivate' : 'Activate'}
+                        {busy === 'dept-' + d.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                        {busy === 'dept-' + d.id ? 'Updating...' : d.active ? 'Deactivate' : 'Activate'}
                       </button>
                     </div>
                   </td>
@@ -253,6 +258,9 @@ export function AcademicsTab({
 
       <div className="adm-grid-2">
         <div className="adm-card">
+          {(busy === 'year-create' || busy.startsWith('year-')) && (
+            <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+          )}
           <div className="adm-card-header">
             <h3 className="adm-title">Academic Years ({academicYears.length})</h3>
           </div>
@@ -296,7 +304,8 @@ export function AcademicsTab({
               <span>Current</span>
             </label>
             <button type="submit" className="adm-btn adm-btn-primary" disabled={busy === 'year-create'}>
-              Add Year
+              {busy === 'year-create' && <span className="adm-spinner is-sm" aria-hidden="true" />}
+              {busy === 'year-create' ? 'Adding...' : 'Add Year'}
             </button>
           </form>
 
@@ -312,7 +321,10 @@ export function AcademicsTab({
               </thead>
               <tbody>
                 {academicYears.map((y) => (
-                  <tr key={y.id}>
+                  <tr
+                    key={y.id}
+                    className={busy === 'year-cur-' + y.id || busy === 'year-st-' + y.id ? 'adm-row-updating' : ''}
+                  >
                     <td>
                       <strong>{y.label}</strong>{' '}
                       {y.current && <span className="adm-badge adm-badge-blue">CURRENT</span>}
@@ -332,7 +344,8 @@ export function AcademicsTab({
                             disabled={busy === 'year-cur-' + y.id}
                             onClick={() => handleSetCurrentYear(y)}
                           >
-                            Set Current
+                            {busy === 'year-cur-' + y.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                            {busy === 'year-cur-' + y.id ? 'Saving...' : 'Set Current'}
                           </button>
                         )}
                         <button
@@ -341,7 +354,8 @@ export function AcademicsTab({
                           disabled={busy === 'year-st-' + y.id}
                           onClick={() => handleToggleYear(y)}
                         >
-                          {y.active ? 'Disable' : 'Enable'}
+                          {busy === 'year-st-' + y.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                          {busy === 'year-st-' + y.id ? 'Updating...' : y.active ? 'Disable' : 'Enable'}
                         </button>
                       </div>
                     </td>
@@ -353,6 +367,9 @@ export function AcademicsTab({
         </div>
 
         <div className="adm-card">
+          {(busy === 'sem-create' || busy.startsWith('sem-')) && (
+            <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+          )}
           <div className="adm-card-header">
             <h3 className="adm-title">Semesters ({semesters.length})</h3>
           </div>
@@ -417,7 +434,8 @@ export function AcademicsTab({
               className="adm-btn adm-btn-primary"
               disabled={busy === 'sem-create' || academicYears.length === 0}
             >
-              Add Semester
+              {busy === 'sem-create' && <span className="adm-spinner is-sm" aria-hidden="true" />}
+              {busy === 'sem-create' ? 'Adding...' : 'Add Semester'}
             </button>
           </form>
 
@@ -434,7 +452,7 @@ export function AcademicsTab({
               </thead>
               <tbody>
                 {semesters.map((s) => (
-                  <tr key={s.id}>
+                  <tr key={s.id} className={busy === 'sem-' + s.id ? 'adm-row-updating' : ''}>
                     <td className="adm-muted">{s.academicYearLabel}</td>
                     <td><strong>#{s.semesterNumber} · {s.name}</strong></td>
                     <td className="adm-muted">{s.startDate} → {s.endDate}</td>
@@ -450,7 +468,8 @@ export function AcademicsTab({
                         disabled={busy === 'sem-' + s.id}
                         onClick={() => handleToggleSemester(s)}
                       >
-                        {s.active ? 'Disable' : 'Enable'}
+                        {busy === 'sem-' + s.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                        {busy === 'sem-' + s.id ? 'Updating...' : s.active ? 'Disable' : 'Enable'}
                       </button>
                     </td>
                   </tr>
@@ -464,6 +483,9 @@ export function AcademicsTab({
       {editingDept && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal">
+            {busy === 'dept-edit' && (
+              <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+            )}
             <div className="adm-card-header">
               <h3 className="adm-title">Edit Department · {editingDept.code}</h3>
               <button type="button" className="adm-btn adm-btn-sm" onClick={() => setEditingDept(null)}>
@@ -493,7 +515,8 @@ export function AcademicsTab({
                   Cancel
                 </button>
                 <button type="submit" className="adm-btn adm-btn-primary" disabled={busy === 'dept-edit'}>
-                  Save Changes
+                  {busy === 'dept-edit' && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                  {busy === 'dept-edit' ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

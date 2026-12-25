@@ -10,7 +10,7 @@ import {
   formatTimeRange,
 } from '../utils/campusFormat'
 import { AttendanceHeatmap } from './AttendanceHeatmap'
-import { AsyncProgressBar, SectionSkeleton } from './CampusLoader'
+import { AsyncProgressBar, ButtonSpinner, CardAsyncRibbon, SectionSkeleton } from './CampusLoader'
 import { SubjectPicker } from './SubjectPicker'
 
 function percentTone(pct) {
@@ -108,7 +108,7 @@ function recentMicroDots(marks, limit = 10) {
   return finalized.slice(-limit)
 }
 
-export function FacultyClassAnalyticsCard({ token, classes, sessions }) {
+export function FacultyClassAnalyticsCard({ token, classes, sessions, onNotify }) {
   const orderedClasses = useMemo(
     () =>
       [...(classes || [])].sort(
@@ -255,6 +255,7 @@ export function FacultyClassAnalyticsCard({ token, classes, sessions }) {
       if (toDate && isCompleteValidDate(toDate)) params.toDate = toDate
       const filename = buildReportCsvFilename(report?.facultyClass)
       await downloadClassAttendanceReportCsv(token, effectiveClassId, params, filename)
+      if (onNotify) onNotify('success', 'Class CSV report downloaded')
     } catch (err) {
       setActionError(err.message || 'Failed to export class attendance report.')
     } finally {
@@ -268,6 +269,7 @@ export function FacultyClassAnalyticsCard({ token, classes, sessions }) {
 
   return (
     <div id="academic-analytics" className="bento-card campus-scroll-target">
+      <CardAsyncRibbon active={exporting} label="Preparing CSV download..." />
       <div className="home-section-head">
         <div
           className="home-icon-heading"
@@ -286,10 +288,8 @@ export function FacultyClassAnalyticsCard({ token, classes, sessions }) {
           disabled={!effectiveClassId || exporting || dateInvalid}
           onClick={handleExportClassCsv}
         >
-          <span className={exporting ? 'campus-spin' : ''} aria-hidden="true">
-            <Icon name={exporting ? 'refresh' : 'download'} />
-          </span>
-          {exporting ? 'Exporting…' : 'CSV'}
+          {exporting ? <ButtonSpinner size="sm" /> : <Icon name="download" />}
+          {exporting ? 'Exporting...' : 'CSV'}
         </button>
       </div>
 

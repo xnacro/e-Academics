@@ -148,8 +148,12 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
   if (loading) {
     return (
       <div className="adm-login-wrap">
-        <div className="adm-login-card">
-          <p style={{ margin: 0 }}>Checking admin permissions...</p>
+        <div className="adm-login-card" style={{ textAlign: 'center', padding: '28px 24px' }}>
+          <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontWeight: 600 }}>
+            <span className="adm-spinner" style={{ color: '#2563eb' }} aria-hidden="true" />
+            <span>Loading Admin Console...</span>
+          </div>
         </div>
       </div>
     )
@@ -219,6 +223,7 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
             disabled={refreshing}
             onClick={refreshDataOnly}
           >
+            {refreshing && <span className="adm-spinner is-sm" aria-hidden="true" />}
             {refreshing ? 'Refreshing...' : 'Refresh'}
           </button>
           <a href="/" className="adm-btn adm-btn-dark adm-btn-sm">
@@ -228,6 +233,11 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
             Sign Out
           </button>
         </div>
+        {refreshing && (
+          <div className="adm-async-track is-bottom" aria-hidden="true">
+            <span className="adm-async-bar" />
+          </div>
+        )}
       </header>
 
       <main className="adm-main">

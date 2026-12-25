@@ -259,8 +259,66 @@
   }
 }
 
+@keyframes auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes auth-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.auth-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: auth-spin 720ms linear infinite;
+}
+
+.auth-spinner.is-sm {
+  width: 10px;
+  height: 10px;
+  border-width: 1.6px;
+}
+
+.auth-async-track {
+  position: relative;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(7, 90, 200, 0.14);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.auth-async-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #53a2ff, #075ac8);
+  animation: auth-slide 1.05s ease-in-out infinite;
+}
+
+.action.is-busy {
+  cursor: wait;
+  pointer-events: none;
+  opacity: 0.78;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .c-dot {
+  .c-dot,
+  .auth-spinner,
+  .auth-async-bar {
     animation: none !important;
   }
 }

@@ -10,6 +10,7 @@ import {
   resolveProfileCoverStyle,
 } from '../auth/data/campusOptions'
 import { saveProfile } from '../auth/services/accountApi'
+import { ButtonSpinner, CardAsyncRibbon } from './components/CampusLoader'
 
 function resolveProfileRole(student, faculty) {
   if (faculty) {
@@ -64,6 +65,7 @@ export function ProfileTab({
   stats,
   onNavigateTab,
   onProfileUpdated,
+  onNotify,
   onSignOut,
 }) {
   const [editing, setEditing] = useState(false)
@@ -135,6 +137,7 @@ export function ProfileTab({
       onProfileUpdated({ ...updated, avatarTone: profile.avatarTone ?? 0 })
       setEditing(false)
       setSavedNotice('Profile updated.')
+      if (onNotify) onNotify('success', 'Profile saved')
     } catch (e) {
       setError(e.message)
     } finally {
@@ -297,6 +300,7 @@ export function ProfileTab({
 
       {editing ? (
         <form className="bento-card profile-edit-form home-reveal" onSubmit={submitEdit}>
+          <CardAsyncRibbon active={busy} label="Saving profile changes..." />
           <div className="home-section-head">
             <div>
               <h3>Edit Campus Profile</h3>
@@ -465,7 +469,8 @@ export function ProfileTab({
 
           <div className="profile-actions-row">
             <button type="submit" className="pill-btn primary" disabled={busy}>
-              {busy ? 'Saving…' : 'Save Changes'}
+              {busy && <ButtonSpinner size="sm" />}
+              {busy ? 'Saving profile...' : 'Save Changes'}
             </button>
             <button type="button" className="pill-btn secondary" disabled={busy} onClick={() => setEditing(false)}>
               Cancel

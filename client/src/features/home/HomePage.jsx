@@ -20,6 +20,7 @@ import {
   StudentLiveSessionsCard,
 } from './components/StudentWorkspace'
 import { ProfileTab } from './ProfileTab'
+import { StatusSnackbar } from './components/CampusLoader'
 import {
   getCampusContext,
   getStudentHistory,
@@ -230,6 +231,8 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   const [alertsOpen, setAlertsOpen] = useState(false)
   const [replayKey, setReplayKey] = useState(0)
   const [syncing, setSyncing] = useState(false)
+  const [backgroundSyncing, setBackgroundSyncing] = useState(false)
+  const [toast, setToast] = useState(null)
   const [focusedHubId, setFocusedHubId] = useState(null)
   const [workspace, setWorkspace] = useState({
     loading: true,
@@ -243,6 +246,8 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   const onProfileUpdatedRef = useRef(onProfileUpdated)
   const onSignOutRef = useRef(onSignOut)
   const syncInFlightRef = useRef(false)
+  const syncQueuedRef = useRef(false)
+  const toastTimerRef = useRef(null)
   const catalogsRef = useRef({ departments: [], semesters: [] })
   const lastSyncAtRef = useRef(0)
   const syncErrorsRef = useRef(0)
@@ -252,6 +257,30 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
     onProfileUpdatedRef.current = onProfileUpdated
     onSignOutRef.current = onSignOut
   }, [onProfileUpdated, onSignOut])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  const showToast = useCallback((type, message) => {
+    if (!message) return
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    setToast({ id: Date.now(), type: type || 'success', message })
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null)
+    }, 3400)
+  }, [])
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    setToast(null)
+  }, [])
+
+  const applyWorkspacePatch = useCallback((updater) => {
+    setWorkspace((prev) => (typeof updater === 'function' ? updater(prev) : { ...prev, ...updater }))
+  }, [])
 
   const handleProfileUpdated = useCallback(
     (nextProfile) => {
@@ -267,9 +296,13 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
   )
 
   const syncWorkspace = useCallback(
-    async ({ silent = false } = {}) => {
-      if (syncInFlightRef.current) return
+    async ({ silent = false, showBar = !silent } = {}) => {
+      if (syncInFlightRef.current) {
+        syncQueuedRef.current = true
+        return
+      }
       syncInFlightRef.current = true
+      if (showBar) setBackgroundSyncing(true)
       try {
         const data = await fetchCampusWorkspace(token, silent ? catalogsRef.current : null)
         syncErrorsRef.current = 0
@@ -297,12 +330,19 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
         }
       } finally {
         syncInFlightRef.current = false
+        if (syncQueuedRef.current) {
+          syncQueuedRef.current = false
+          void syncWorkspace({ silent: true, showBar: true })
+        } else {
+          setBackgroundSyncing(false)
+        }
       }
     },
     [token, avatarTone],
   )
 
-  const reloadWorkspace = useCallback(() => syncWorkspace({ silent: false }), [syncWorkspace])
+  const reloadWorkspace = useCallback(() => syncWorkspace({ silent: false, showBar: true }), [syncWorkspace])
+  const refreshInBackground = useCallback(() => syncWorkspace({ silent: true, showBar: true }), [syncWorkspace])
 
   useEffect(() => {
     if (!token) return undefined
@@ -586,7 +626,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
             </span>
             <button
               type="button"
-              className={`home-url-refresh ${syncing ? 'spinning' : ''}`}
+              className={`home-url-refresh ${syncing || backgroundSyncing ? 'spinning' : ''}`}
               onClick={triggerReplay}
               aria-label="Sync campus data"
               title="Refresh workspace"
@@ -594,6 +634,12 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
               <Icon name="refresh" />
             </button>
           </div>
+
+          {(syncing || backgroundSyncing) && (
+            <div className="home-window-sync-track" aria-hidden="true">
+              <span className="home-window-sync-bar" />
+            </div>
+          )}
 
           <div className="home-bar-actions">
             <button
@@ -901,6 +947,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                       departments={workspace.departments}
                       semesters={workspace.semesters}
                       onReload={reloadWorkspace}
+                      onSyncBackground={refreshInBackground}
+                      onPatchWorkspace={applyWorkspacePatch}
+                      onNotify={showToast}
                     />
                   )}
 
@@ -912,6 +961,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                       openSessions={workspace.studentData.openSessions}
                       history={workspace.studentData.history}
                       onAttendanceMarked={reloadWorkspace}
+                      onSyncBackground={refreshInBackground}
+                      onPatchWorkspace={applyWorkspacePatch}
+                      onNotify={showToast}
                     />
                   )}
 
@@ -924,6 +976,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                       departments={workspace.departments}
                       semesters={workspace.semesters}
                       onSaved={reloadWorkspace}
+                      onNotify={showToast}
                     />
                   )}
 
@@ -1143,6 +1196,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                   departments={workspace.departments}
                   semesters={workspace.semesters}
                   onReload={reloadWorkspace}
+                  onSyncBackground={refreshInBackground}
+                  onPatchWorkspace={applyWorkspacePatch}
+                  onNotify={showToast}
                 />
               ) : (
                 <StudentAcademicPanel
@@ -1159,6 +1215,8 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                   presentTotal={summaryStats.present}
                   absentTotal={summaryStats.absent}
                   onReload={reloadWorkspace}
+                  onSyncBackground={refreshInBackground}
+                  onNotify={showToast}
                 />
               )}
             </section>
@@ -1194,6 +1252,9 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                   classes={workspace.facultyData.classes}
                   timetable={workspace.facultyData.timetable}
                   onReload={reloadWorkspace}
+                  onSyncBackground={refreshInBackground}
+                  onPatchWorkspace={applyWorkspacePatch}
+                  onNotify={showToast}
                 />
               ) : (
                 <StudentCalendarPanel
@@ -1305,6 +1366,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
                 }
                 onNavigateTab={openTab}
                 onProfileUpdated={handleProfileUpdated}
+                onNotify={showToast}
                 onSignOut={onSignOut}
               />
           )}
@@ -1331,6 +1393,7 @@ export function HomePage({ token, profile: initialProfile, onProfileUpdated, onS
           })}
         </nav>
       </div>
+      <StatusSnackbar toast={toast} onDismiss={dismissToast} />
     </div>
   )
 }

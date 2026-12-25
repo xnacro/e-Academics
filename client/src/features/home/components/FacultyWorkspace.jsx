@@ -13,7 +13,7 @@ import {
   shortBatch,
 } from '../utils/campusFormat'
 import { BatchSessionField } from './BatchSessionField'
-import { AsyncProgressBar, SectionSkeleton } from './CampusLoader'
+import { AsyncProgressBar, ButtonSpinner, CardAsyncRibbon, SectionSkeleton } from './CampusLoader'
 import { FacultyClassAnalyticsCard } from './FacultyClassAnalyticsCard'
 import { SubjectPicker } from './SubjectPicker'
 import {
@@ -38,6 +38,41 @@ import {
 } from '../services/campusApi'
 
 const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY']
+
+function upsertById(list, item, prepend = true) {
+  if (!item) return list || []
+  const arr = list || []
+  const idx = arr.findIndex((entry) => entry.id === item.id)
+  if (idx >= 0) {
+    return arr.map((entry, i) => (i === idx ? item : entry))
+  }
+  return prepend ? [item, ...arr] : [...arr, item]
+}
+
+function summarizeRecordsIntoReconciliation(prevReconciliation, nextRecords) {
+  if (!prevReconciliation) return prevReconciliation
+  let presentCount = 0
+  let pendingVerificationCount = 0
+  let manualOverrideCount = 0
+  let absentCount = 0
+  for (const r of nextRecords) {
+    if (r.status === 'PRESENT') presentCount++
+    else if (r.status === 'PENDING_VERIFICATION') pendingVerificationCount++
+    else if (r.status === 'MANUAL_OVERRIDE') manualOverrideCount++
+    else if (r.status === 'ABSENT') absentCount++
+  }
+  const headcount = prevReconciliation.physicalHeadcount
+  const markedTotal = presentCount + pendingVerificationCount + manualOverrideCount
+  return {
+    ...prevReconciliation,
+    presentCount,
+    pendingVerificationCount,
+    manualOverrideCount,
+    absentCount,
+    totalRecords: nextRecords.length,
+    headcountVariance: headcount == null ? null : markedTotal - headcount,
+  }
+}
 
 function defaultWindowTimes() {
   const now = new Date()
@@ -150,6 +185,10 @@ function FacultySubjectForm({
 
   return (
     <form className="bento-card campus-form" onSubmit={submitSubject}>
+      <CardAsyncRibbon
+        active={busy}
+        label={isEdit ? 'Saving subject changes...' : 'Creating subject...'}
+      />
       <div className="home-section-head">
         <h3>{formTitle}</h3>
         {onCancel && (
@@ -289,7 +328,8 @@ function FacultySubjectForm({
 
       <div className="profile-actions-row">
         <button type="submit" className="pill-btn primary" disabled={busy}>
-          {busy ? (isEdit ? 'Saving…' : 'Creating…') : (isEdit ? 'Save Changes' : 'Create Subject')}
+          {busy && <ButtonSpinner size="sm" />}
+          {busy ? (isEdit ? 'Saving changes...' : 'Creating subject...') : (isEdit ? 'Save Changes' : 'Create Subject')}
         </button>
       </div>
     </form>
@@ -305,19 +345,30 @@ export function FacultyLivePanel({
   departments,
   semesters,
   onReload,
+  onSyncBackground,
+  onPatchWorkspace,
+  onNotify,
 }) {
   const times = defaultWindowTimes()
   const [showNewSubject, setShowNewSubject] = useState(false)
   const [otpBySession, setOtpBySession] = useState({})
   const [selectedOpenId, setSelectedOpenId] = useState(null)
-  const [records, setRecords] = useState([])
-  const [reconciliation, setReconciliation] = useState(null)
+  const [liveDataState, setLiveDataState] = useState({
+    loadedSessionId: null,
+    records: [],
+    reconciliation: null,
+  })
   const [headcountInput, setHeadcountInput] = useState('')
+  const [headcountSaved, setHeadcountSaved] = useState(false)
   const [markAbsentOnClose, setMarkAbsentOnClose] = useState(true)
   const [busyKey, setBusyKey] = useState('')
+  const [startPhase, setStartPhase] = useState('')
+  const [recentStudentId, setRecentStudentId] = useState(null)
   const [feedback, setFeedback] = useState(null)
   const liveSectionRef = useRef(null)
   const pendingScrollSessionRef = useRef(null)
+  const headcountTimerRef = useRef(null)
+  const rowFlashTimerRef = useRef(null)
 
   const [sessionForm, setSessionForm] = useState(() => ({
     facultyClassId: classes[0]?.id ? String(classes[0].id) : '',
@@ -337,32 +388,52 @@ export function FacultyLivePanel({
   )
   const openSessions = (sessions || []).filter((s) => s.status === 'OPEN')
   const activeSession = openSessions.find((s) => s.id === selectedOpenId) || openSessions[0] || null
+  const activeSessionId = activeSession?.id || null
   const effectiveClassId = activeClasses.some((c) => String(c.id) === sessionForm.facultyClassId)
     ? sessionForm.facultyClassId
     : (activeClasses[0]?.id ? String(activeClasses[0].id) : '')
 
+  const liveLoading = Boolean(activeSessionId && liveDataState.loadedSessionId !== activeSessionId)
+  const records = activeSessionId && liveDataState.loadedSessionId === activeSessionId
+    ? liveDataState.records
+    : []
+  const reconciliation = activeSessionId && liveDataState.loadedSessionId === activeSessionId
+    ? liveDataState.reconciliation
+    : null
+
   useEffect(() => {
-    if (!activeSession) return undefined
+    return () => {
+      if (headcountTimerRef.current) clearTimeout(headcountTimerRef.current)
+      if (rowFlashTimerRef.current) clearTimeout(rowFlashTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!activeSessionId) return undefined
     const controller = new AbortController()
     let mounted = true
     Promise.all([
-      getSessionRecords(token, activeSession.id, { signal: controller.signal }),
-      getSessionReconciliation(token, activeSession.id, { signal: controller.signal }),
+      getSessionRecords(token, activeSessionId, { signal: controller.signal }),
+      getSessionReconciliation(token, activeSessionId, { signal: controller.signal }),
     ])
       .then(([recs, recSummary]) => {
         if (!mounted) return
-        setRecords(recs)
-        setReconciliation(recSummary)
+        setLiveDataState({
+          loadedSessionId: activeSessionId,
+          records: recs,
+          reconciliation: recSummary,
+        })
       })
       .catch((err) => {
         if (!mounted || err?.name === 'AbortError') return
+        setLiveDataState((prev) => ({ ...prev, loadedSessionId: activeSessionId }))
         setFeedback({ type: 'error', message: err.message })
       })
     return () => {
       mounted = false
       controller.abort()
     }
-  }, [token, activeSession])
+  }, [token, activeSessionId])
 
   useEffect(() => {
     if (!pendingScrollSessionRef.current || activeSession?.id !== pendingScrollSessionRef.current) {
@@ -376,13 +447,30 @@ export function FacultyLivePanel({
     })
   }, [activeSession])
 
+  function flashStudentRow(studentId) {
+    if (rowFlashTimerRef.current) clearTimeout(rowFlashTimerRef.current)
+    setRecentStudentId(studentId)
+    rowFlashTimerRef.current = setTimeout(() => setRecentStudentId(null), 1300)
+  }
+
+  function syncAfterMutation() {
+    if (onSyncBackground) {
+      void onSyncBackground()
+    } else if (onReload) {
+      void onReload()
+    }
+  }
+
   async function refreshActiveSession(sessionId) {
     const [recs, recSummary] = await Promise.all([
       getSessionRecords(token, sessionId),
       getSessionReconciliation(token, sessionId),
     ])
-    setRecords(recs)
-    setReconciliation(recSummary)
+    setLiveDataState({
+      loadedSessionId: sessionId,
+      records: recs,
+      reconciliation: recSummary,
+    })
   }
 
   async function handleSessionActionError(err) {
@@ -404,9 +492,11 @@ export function FacultyLivePanel({
     try {
       let geofence = {}
       if (sessionForm.useCurrentGps) {
+        setStartPhase('gps')
         const gps = await captureBrowserLocation()
         geofence = { geofenceLat: gps.latitude, geofenceLng: gps.longitude }
       }
+      setStartPhase('creating')
       const created = await startAttendanceSession(token, {
         facultyClassId: Number(effectiveClassId),
         scheduledStart: sessionForm.scheduledStart,
@@ -421,17 +511,26 @@ export function FacultyLivePanel({
       if (created.generatedOtp) {
         setOtpBySession((prev) => ({ ...prev, [created.id]: created.generatedOtp }))
       }
+      if (onPatchWorkspace) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            sessions: upsertById(prev.facultyData.sessions, created, true),
+          },
+        }))
+      }
       pendingScrollSessionRef.current = created.id
       setSelectedOpenId(created.id)
-      setFeedback({
-        type: 'success',
-        message: `Started ${created.subjectName} (${formatClassMode(created.classModeLabel)}). Share OTP ${created.generatedOtp} with your class.`,
-      })
-      await onReload()
+      const startMsg = `Started ${created.subjectName}. Share OTP ${created.generatedOtp} with your class.`
+      setFeedback({ type: 'success', message: startMsg })
+      if (onNotify) onNotify('success', `OTP session live: ${created.generatedOtp}`)
+      syncAfterMutation()
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
     } finally {
       setBusyKey('')
+      setStartPhase('')
     }
   }
 
@@ -443,8 +542,18 @@ export function FacultyLivePanel({
       if (updated.generatedOtp) {
         setOtpBySession((prev) => ({ ...prev, [sessionId]: updated.generatedOtp }))
       }
+      if (onPatchWorkspace) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            sessions: upsertById(prev.facultyData.sessions, updated, false),
+          },
+        }))
+      }
       setFeedback({ type: 'success', message: `New OTP generated: ${updated.generatedOtp}` })
-      await onReload()
+      if (onNotify) onNotify('success', `New OTP ready: ${updated.generatedOtp}`)
+      syncAfterMutation()
     } catch (err) {
       await handleSessionActionError(err)
     } finally {
@@ -453,14 +562,44 @@ export function FacultyLivePanel({
   }
 
   async function handleSaveHeadcount(sessionId) {
-    if (headcountInput === '') return
+    if (headcountInput === '' || busyKey === 'headcount') return
     setBusyKey('headcount')
     setFeedback(null)
     try {
-      await recordSessionHeadcount(token, sessionId, userId, Number(headcountInput))
-      await refreshActiveSession(sessionId)
-      await onReload()
-      setFeedback({ type: 'success', message: `Headcount saved (${headcountInput}).` })
+      const updatedSession = await recordSessionHeadcount(token, sessionId, userId, Number(headcountInput))
+      const savedCount = updatedSession.physicalHeadcount ?? Number(headcountInput)
+      if (onPatchWorkspace) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            sessions: upsertById(prev.facultyData.sessions, updatedSession, false),
+          },
+        }))
+      }
+      setLiveDataState((prev) => {
+        if (prev.loadedSessionId !== sessionId || !prev.reconciliation) return prev
+        const rec = prev.reconciliation
+        const markedTotal =
+          (rec.presentCount || 0) +
+          (rec.pendingVerificationCount || 0) +
+          (rec.manualOverrideCount || 0)
+        return {
+          ...prev,
+          reconciliation: {
+            ...rec,
+            physicalHeadcount: savedCount,
+            headcountVariance: markedTotal - savedCount,
+          },
+        }
+      })
+      if (headcountTimerRef.current) clearTimeout(headcountTimerRef.current)
+      setHeadcountSaved(true)
+      headcountTimerRef.current = setTimeout(() => setHeadcountSaved(false), 1200)
+      setFeedback({ type: 'success', message: `Physical headcount saved (${savedCount}).` })
+      if (onNotify) onNotify('success', `Headcount saved (${savedCount})`)
+      syncAfterMutation()
+      void refreshActiveSession(sessionId).catch(() => {})
     } catch (err) {
       await handleSessionActionError(err)
     } finally {
@@ -477,12 +616,20 @@ export function FacultyLivePanel({
         markEnrolledAbsent: markAbsentOnClose,
         closedByUserId: userId,
       })
-      setFeedback({
-        type: 'success',
-        message: `Session closed. Present: ${res.presentCount}, Pending Verification: ${res.pendingVerificationCount}, Absent: ${res.absentCount}.`,
-      })
+      if (onPatchWorkspace && res.session) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            sessions: upsertById(prev.facultyData.sessions, res.session, false),
+          },
+        }))
+      }
+      const closeMsg = `Session closed. Present: ${res.presentCount}, Pending Verification: ${res.pendingVerificationCount}, Absent: ${res.absentCount}.`
+      setFeedback({ type: 'success', message: closeMsg })
+      if (onNotify) onNotify('success', 'Attendance session closed')
       setHeadcountInput('')
-      await onReload()
+      syncAfterMutation()
     } catch (err) {
       await handleSessionActionError(err)
     } finally {
@@ -494,9 +641,19 @@ export function FacultyLivePanel({
     setBusyKey('cancel')
     setFeedback(null)
     try {
-      await cancelAttendanceSession(token, sessionId)
+      const cancelled = await cancelAttendanceSession(token, sessionId)
+      if (onPatchWorkspace && cancelled) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            sessions: upsertById(prev.facultyData.sessions, cancelled, false),
+          },
+        }))
+      }
       setFeedback({ type: 'success', message: 'Attendance session cancelled.' })
-      await onReload()
+      if (onNotify) onNotify('success', 'Attendance session cancelled')
+      syncAfterMutation()
     } catch (err) {
       await handleSessionActionError(err)
     } finally {
@@ -508,14 +665,37 @@ export function FacultyLivePanel({
     setBusyKey(`verify-${studentId}`)
     setFeedback(null)
     try {
-      await verifyOrRejectStudent(token, studentId, {
+      const updatedStudent = await verifyOrRejectStudent(token, studentId, {
         verifierUserId: userId,
         approved: true,
         remarks: `Verified during live session by ${faculty.displayName}`,
       })
-      if (activeSession) await refreshActiveSession(activeSession.id)
-      await onReload()
-      setFeedback({ type: 'success', message: 'Student permanently verified and pending attendance promoted to PRESENT.' })
+      if (onPatchWorkspace && updatedStudent) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            departmentStudents: upsertById(prev.facultyData.departmentStudents, updatedStudent, false),
+          },
+        }))
+      }
+      setLiveDataState((prev) => ({
+        ...prev,
+        records: (prev.records || []).map((rec) =>
+          rec.studentId === studentId
+            ? {
+                ...rec,
+                studentVerificationStatus: 'VERIFIED',
+                status: rec.gpsVerified && rec.status === 'PENDING_VERIFICATION' ? 'PRESENT' : rec.status,
+              }
+            : rec,
+        ),
+      }))
+      flashStudentRow(studentId)
+      setFeedback({ type: 'success', message: 'Student permanently verified.' })
+      if (onNotify) onNotify('success', `${updatedStudent?.displayName || 'Student'} verified`)
+      syncAfterMutation()
+      if (activeSession) void refreshActiveSession(activeSession.id).catch(() => {})
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
     } finally {
@@ -527,14 +707,30 @@ export function FacultyLivePanel({
     setBusyKey(`ov-${studentId}-${status}`)
     setFeedback(null)
     try {
-      await overrideAttendanceRecord(token, sessionId, {
+      const updatedRecord = await overrideAttendanceRecord(token, sessionId, {
         actorUserId: userId,
         studentId,
         status,
         reason: `Faculty live roster ${status.toLowerCase()} update`,
       })
-      await refreshActiveSession(sessionId)
-      await onReload()
+      setLiveDataState((prev) => {
+        if (prev.loadedSessionId !== sessionId) return prev
+        const nextRecords = upsertById(prev.records, updatedRecord, false)
+        return {
+          ...prev,
+          records: nextRecords,
+          reconciliation: summarizeRecordsIntoReconciliation(prev.reconciliation, nextRecords),
+        }
+      })
+      flashStudentRow(studentId)
+      if (onNotify) {
+        onNotify(
+          'success',
+          `${updatedRecord?.studentDisplayName || 'Student'} marked ${status === 'PRESENT' ? 'Present' : 'Absent'}`,
+        )
+      }
+      syncAfterMutation()
+      void refreshActiveSession(sessionId).catch(() => {})
     } catch (err) {
       await handleSessionActionError(err)
     } finally {
@@ -552,6 +748,20 @@ export function FacultyLivePanel({
 
       {activeSession && (
         <div className="bento-card campus-live-card">
+          <CardAsyncRibbon
+            active={['otp', 'headcount', 'close', 'cancel'].includes(busyKey)}
+            label={
+              busyKey === 'headcount'
+                ? 'Saving physical headcount...'
+                : busyKey === 'close'
+                  ? 'Closing attendance session...'
+                  : busyKey === 'cancel'
+                    ? 'Cancelling session...'
+                    : busyKey === 'otp'
+                      ? 'Generating fresh OTP...'
+                      : ''
+            }
+          />
           <div className="home-section-head faculty-live-head">
             <div className="faculty-live-meta">
               <div className="campus-meta-pills" style={{ marginBottom: 6 }}>
@@ -634,8 +844,8 @@ export function FacultyLivePanel({
               disabled={busyKey === 'otp'}
               onClick={() => handleRegenerateOtp(activeSession.id)}
             >
-              <Icon name="refresh" />
-              {busyKey === 'otp' ? 'Refreshing…' : 'Fresh OTP'}
+              {busyKey === 'otp' ? <ButtonSpinner size="sm" /> : <Icon name="refresh" />}
+              {busyKey === 'otp' ? 'Generating...' : 'Fresh OTP'}
             </button>
 
             <div className="campus-inline-group faculty-headcount-group">
@@ -645,16 +855,23 @@ export function FacultyLivePanel({
                 min={0}
                 placeholder="Count"
                 value={headcountInput}
-                onChange={(e) => setHeadcountInput(e.target.value)}
+                onChange={(e) => {
+                  setHeadcountSaved(false)
+                  setHeadcountInput(e.target.value)
+                }}
               />
               <button
                 type="button"
-                className="pill-btn secondary"
+                className={`pill-btn ${headcountSaved ? 'is-saved-pop' : 'secondary'}`}
                 disabled={busyKey === 'headcount' || headcountInput === ''}
                 onClick={() => handleSaveHeadcount(activeSession.id)}
               >
-                <Icon name="users" />
-                Save
+                {busyKey === 'headcount' ? (
+                  <ButtonSpinner size="sm" />
+                ) : (
+                  <Icon name={headcountSaved ? 'check' : 'users'} />
+                )}
+                {busyKey === 'headcount' ? 'Saving...' : headcountSaved ? 'Saved' : 'Save'}
               </button>
             </div>
 
@@ -664,8 +881,8 @@ export function FacultyLivePanel({
               disabled={busyKey === 'close'}
               onClick={() => handleCloseSession(activeSession.id)}
             >
-              <Icon name="check" />
-              {busyKey === 'close' ? 'Closing…' : 'Close Session'}
+              {busyKey === 'close' ? <ButtonSpinner size="sm" /> : <Icon name="check" />}
+              {busyKey === 'close' ? 'Closing...' : 'Close Session'}
             </button>
 
             <button
@@ -674,7 +891,8 @@ export function FacultyLivePanel({
               disabled={busyKey === 'cancel'}
               onClick={() => handleCancelSession(activeSession.id)}
             >
-              Cancel
+              {busyKey === 'cancel' && <ButtonSpinner size="sm" />}
+              {busyKey === 'cancel' ? 'Cancelling...' : 'Cancel'}
             </button>
           </div>
 
@@ -704,7 +922,7 @@ export function FacultyLivePanel({
                   ? 'is-under'
                   : 'is-match'
             return (
-              <div className={`reconcile-box ${toneClass}`}>
+              <div className={`reconcile-box ${toneClass} ${busyKey === 'headcount' ? 'is-updating' : ''}`}>
                 <div className="reconcile-top">
                   <div className="reconcile-kpis">
                     <span className="reconcile-kpi">
@@ -799,7 +1017,9 @@ export function FacultyLivePanel({
                 )}
 
                 <div className="campus-history-list">
-                  {sortedRecords.length === 0 ? (
+                  {liveLoading ? (
+                    <SectionSkeleton variant="compact-list" label="Loading live OTP check-ins..." />
+                  ) : sortedRecords.length === 0 ? (
                     <p className="campus-inline-empty">
                       <Icon name="clock" />
                       <span>Waiting for OTP check-ins...</span>
@@ -812,9 +1032,17 @@ export function FacultyLivePanel({
                         : rec.otpVerified && !rec.gpsVerified
                           ? 'No GPS fix'
                           : 'Manual'
-                      const overrideBusy = busyKey.startsWith(`ov-${rec.studentId}-`)
+                      const verifyBusy = busyKey === `verify-${rec.studentId}`
+                      const presentBusy = busyKey === `ov-${rec.studentId}-PRESENT`
+                      const absentBusy = busyKey === `ov-${rec.studentId}-ABSENT`
+                      const overrideBusy = presentBusy || absentBusy
+                      const rowBusy = verifyBusy || overrideBusy
+                      const rowFlash = recentStudentId === rec.studentId
                       return (
-                        <div key={rec.id} className={`campus-history-row ${locationAlert ? 'is-location-alert' : ''}`}>
+                        <div
+                          key={rec.id}
+                          className={`campus-history-row ${locationAlert ? 'is-location-alert' : ''} ${rowBusy ? 'is-updating' : ''} ${rowFlash ? 'campus-saved-highlight' : ''}`}
+                        >
                           <div>
                             <div className="campus-inline-group">
                               <strong>{rec.studentDisplayName}</strong>
@@ -855,11 +1083,11 @@ export function FacultyLivePanel({
                               <button
                                 type="button"
                                 className="pill-btn primary compact"
-                                disabled={busyKey === `verify-${rec.studentId}`}
+                                disabled={rowBusy}
                                 onClick={() => handleVerifyFromLive(rec.studentId)}
                               >
-                                <Icon name="shieldCheck" />
-                                Verify
+                                {verifyBusy ? <ButtonSpinner size="sm" /> : <Icon name="shieldCheck" />}
+                                {verifyBusy ? 'Verifying...' : 'Verify'}
                               </button>
                             )}
 
@@ -867,11 +1095,11 @@ export function FacultyLivePanel({
                               <button
                                 type="button"
                                 className="pill-btn secondary compact"
-                                disabled={overrideBusy}
+                                disabled={rowBusy}
                                 onClick={() => handleQuickOverride(activeSession.id, rec.studentId, 'PRESENT')}
                               >
-                                <Icon name="check" />
-                                Present
+                                {presentBusy ? <ButtonSpinner size="sm" /> : <Icon name="check" />}
+                                {presentBusy ? 'Saving...' : 'Present'}
                               </button>
                             )}
 
@@ -879,10 +1107,11 @@ export function FacultyLivePanel({
                               <button
                                 type="button"
                                 className="pill-btn danger-soft compact"
-                                disabled={overrideBusy}
+                                disabled={rowBusy}
                                 onClick={() => handleQuickOverride(activeSession.id, rec.studentId, 'ABSENT')}
                               >
-                                Mark Absent
+                                {absentBusy && <ButtonSpinner size="sm" />}
+                                {absentBusy ? 'Marking...' : 'Mark Absent'}
                               </button>
                             )}
                           </div>
@@ -906,13 +1135,27 @@ export function FacultyLivePanel({
           existingClasses={classes}
           onCancel={() => setShowNewSubject(false)}
           onSaved={async (created) => {
+            if (onPatchWorkspace && created) {
+              onPatchWorkspace((prev) => ({
+                ...prev,
+                facultyData: {
+                  ...prev.facultyData,
+                  classes: upsertById(prev.facultyData.classes, created, true),
+                },
+              }))
+            }
             setSessionForm((f) => ({ ...f, facultyClassId: String(created.id) }))
             setShowNewSubject(false)
-            await onReload()
+            if (onNotify) onNotify('success', `Subject "${created.subjectName}" created`)
+            syncAfterMutation()
           }}
         />
       ) : (
         <form className="bento-card campus-form" onSubmit={handleStartSession}>
+          <CardAsyncRibbon
+            active={busyKey === 'start'}
+            label={startPhase === 'gps' ? 'Reading current GPS coordinates...' : 'Starting live OTP session...'}
+          />
           <div className="home-section-head">
             <div className="home-icon-heading" title="Start a live attendance session">
               <span className="home-heading-icon" aria-hidden="true">
@@ -1023,8 +1266,10 @@ export function FacultyLivePanel({
 
               <div className="profile-actions-row">
                 <button type="submit" className="pill-btn primary" disabled={busyKey === 'start'}>
-                  <Icon name="sparkles" />
-                  {busyKey === 'start' ? 'Starting…' : 'Start OTP Session'}
+                  {busyKey === 'start' ? <ButtonSpinner size="sm" /> : <Icon name="sparkles" />}
+                  {busyKey === 'start'
+                    ? (startPhase === 'gps' ? 'Reading GPS...' : 'Starting OTP...')
+                    : 'Start OTP Session'}
                 </button>
               </div>
             </>
@@ -1045,13 +1290,40 @@ export function FacultyAcademicPanel({
   departments,
   semesters,
   onReload,
+  onSyncBackground,
+  onPatchWorkspace,
+  onNotify,
 }) {
   const [subjectFormState, setSubjectFormState] = useState(null)
   const [showArchivedClasses, setShowArchivedClasses] = useState(false)
   const [statusFilter, setStatusFilter] = useState('PENDING')
   const [logsModal, setLogsModal] = useState(null)
   const [busyKey, setBusyKey] = useState('')
+  const [recentClassId, setRecentClassId] = useState(null)
+  const [recentStudentId, setRecentStudentId] = useState(null)
   const [feedback, setFeedback] = useState(null)
+  const flashTimerRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    }
+  }, [])
+
+  function triggerBackgroundSync() {
+    if (onSyncBackground) void onSyncBackground()
+    else if (onReload) void onReload()
+  }
+
+  function flashSavedCard(type, id) {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    if (type === 'class') setRecentClassId(id)
+    if (type === 'student') setRecentStudentId(id)
+    flashTimerRef.current = setTimeout(() => {
+      setRecentClassId(null)
+      setRecentStudentId(null)
+    }, 1300)
+  }
 
   const activeClassCount = useMemo(
     () => (classes || []).filter((c) => c.active !== false).length,
@@ -1071,14 +1343,21 @@ export function FacultyAcademicPanel({
     setBusyKey(`cls-${cls.id}`)
     setFeedback(null)
     try {
-      await toggleFacultyClassStatus(token, cls.id, cls.active === false)
-      setFeedback({
-        type: 'success',
-        message: `${cls.subjectName} (${formatDepartmentList(cls.allowedDepartments)}) ${
-          cls.active === false ? 'restored' : 'archived'
-        }.`,
-      })
-      await onReload()
+      const updated = await toggleFacultyClassStatus(token, cls.id, cls.active === false)
+      if (onPatchWorkspace && updated) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            classes: upsertById(prev.facultyData.classes, updated, false),
+          },
+        }))
+      }
+      flashSavedCard('class', cls.id)
+      const label = `${cls.subjectName} ${cls.active === false ? 'restored' : 'archived'}`
+      setFeedback({ type: 'success', message: `${label}.` })
+      if (onNotify) onNotify('success', label)
+      triggerBackgroundSync()
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
     } finally {
@@ -1087,21 +1366,30 @@ export function FacultyAcademicPanel({
   }
 
   async function handleVerify(student, approved) {
-    setBusyKey(`st-${student.id}`)
+    setBusyKey(`st-${student.id}-${approved ? 'approve' : 'reject'}`)
     setFeedback(null)
     try {
-      await verifyOrRejectStudent(token, student.id, {
+      const updatedStudent = await verifyOrRejectStudent(token, student.id, {
         verifierUserId: userId,
         approved,
         remarks: approved
           ? `Verified by ${faculty.displayName} (Faculty)`
           : `Rejected by ${faculty.displayName} (Faculty)`,
       })
-      setFeedback({
-        type: 'success',
-        message: `${student.displayName || student.rollNumber} marked ${approved ? 'VERIFIED' : 'REJECTED'}.`,
-      })
-      await onReload()
+      if (onPatchWorkspace && updatedStudent) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            departmentStudents: upsertById(prev.facultyData.departmentStudents, updatedStudent, false),
+          },
+        }))
+      }
+      flashSavedCard('student', student.id)
+      const statusLabel = `${student.displayName || student.rollNumber} marked ${approved ? 'VERIFIED' : 'REJECTED'}`
+      setFeedback({ type: 'success', message: `${statusLabel}.` })
+      if (onNotify) onNotify('success', statusLabel)
+      triggerBackgroundSync()
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
     } finally {
@@ -1111,10 +1399,12 @@ export function FacultyAcademicPanel({
 
   async function openLogs(student) {
     setBusyKey(`logs-${student.id}`)
+    setLogsModal({ student, loading: true, logs: [] })
     try {
       const logs = await getStudentVerificationLogs(token, student.id)
-      setLogsModal({ student, logs })
+      setLogsModal({ student, loading: false, logs })
     } catch (err) {
+      setLogsModal(null)
       setFeedback({ type: 'error', message: err.message })
     } finally {
       setBusyKey('')
@@ -1127,6 +1417,7 @@ export function FacultyAcademicPanel({
     try {
       await downloadFacultyCsv(token, { facultyId: faculty.id })
       setFeedback({ type: 'success', message: 'Downloaded attendance CSV report.' })
+      if (onNotify) onNotify('success', 'Attendance CSV downloaded')
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
     } finally {
@@ -1155,12 +1446,21 @@ export function FacultyAcademicPanel({
           onCancel={() => setSubjectFormState(null)}
           onSaved={async (saved) => {
             const actionLabel = subjectFormState.mode === 'edit' ? 'updated' : 'created'
+            if (onPatchWorkspace && saved) {
+              onPatchWorkspace((prev) => ({
+                ...prev,
+                facultyData: {
+                  ...prev.facultyData,
+                  classes: upsertById(prev.facultyData.classes, saved, actionLabel === 'created'),
+                },
+              }))
+            }
             setSubjectFormState(null)
-            setFeedback({
-              type: 'success',
-              message: `${saved.subjectName} (${formatDepartmentList(saved.allowedDepartments)}) ${actionLabel}.`,
-            })
-            await onReload()
+            flashSavedCard('class', saved?.id)
+            const msg = `${saved.subjectName} (${formatDepartmentList(saved.allowedDepartments)}) ${actionLabel}.`
+            setFeedback({ type: 'success', message: msg })
+            if (onNotify) onNotify('success', `${saved.subjectName} ${actionLabel}`)
+            triggerBackgroundSync()
           }}
         />
       ) : (
@@ -1207,8 +1507,12 @@ export function FacultyAcademicPanel({
                 const isArchived = c.active === false
                 const isLab = c.subjectType === 'LAB'
                 const shortSem = String(c.semesterName || '').replace(/\bSemester\b/i, 'Sem').trim()
+                const clsBusy = busyKey === `cls-${c.id}`
                 return (
-                  <div key={c.id} className={`campus-mini-card ${isArchived ? 'is-archived' : ''}`}>
+                  <div
+                    key={c.id}
+                    className={`campus-mini-card ${isArchived ? 'is-archived' : ''} ${clsBusy ? 'is-updating' : ''} ${recentClassId === c.id ? 'campus-saved-highlight' : ''}`}
+                  >
                     <div className="campus-mini-card-head">
                       <span
                         className={`campus-mini-icon ${isLab ? 'tone-purple' : 'tone-blue'}`}
@@ -1293,9 +1597,13 @@ export function FacultyAcademicPanel({
                         disabled={busyKey === `cls-${c.id}`}
                         onClick={() => handleToggleClassStatus(c)}
                       >
-                        <Icon name={isArchived ? 'refresh' : 'archive'} />
+                        {busyKey === `cls-${c.id}` ? (
+                          <ButtonSpinner size="sm" />
+                        ) : (
+                          <Icon name={isArchived ? 'refresh' : 'archive'} />
+                        )}
                         {busyKey === `cls-${c.id}`
-                          ? 'Saving…'
+                          ? 'Updating...'
                           : isArchived
                             ? 'Restore'
                             : 'Archive'}
@@ -1347,8 +1655,16 @@ export function FacultyAcademicPanel({
               <span>No {statusFilter === 'ALL' ? '' : `${statusFilter.toLowerCase()} `}students</span>
             </p>
           ) : (
-            filteredStudents.map((s) => (
-              <div key={s.id} className="campus-history-row">
+            filteredStudents.map((s) => {
+              const approveBusy = busyKey === `st-${s.id}-approve`
+              const rejectBusy = busyKey === `st-${s.id}-reject`
+              const logsBusy = busyKey === `logs-${s.id}`
+              const rowBusy = approveBusy || rejectBusy
+              return (
+              <div
+                key={s.id}
+                className={`campus-history-row ${rowBusy ? 'is-updating' : ''} ${recentStudentId === s.id ? 'campus-saved-highlight' : ''}`}
+              >
                 <div>
                   <div className="campus-inline-group">
                     <strong>{s.displayName || s.username}</strong>
@@ -1396,20 +1712,21 @@ export function FacultyAcademicPanel({
                       <button
                         type="button"
                         className="pill-btn primary compact"
-                        disabled={busyKey === `st-${s.id}`}
+                        disabled={rowBusy}
                         onClick={() => handleVerify(s, true)}
                       >
-                        <Icon name="check" />
-                        Verify
+                        {approveBusy ? <ButtonSpinner size="sm" /> : <Icon name="check" />}
+                        {approveBusy ? 'Verifying...' : 'Verify'}
                       </button>
                       {s.verificationStatus === 'PENDING' && (
                         <button
                           type="button"
                           className="pill-btn danger-soft compact"
-                          disabled={busyKey === `st-${s.id}`}
+                          disabled={rowBusy}
                           onClick={() => handleVerify(s, false)}
                         >
-                          Reject
+                          {rejectBusy && <ButtonSpinner size="sm" />}
+                          {rejectBusy ? 'Rejecting...' : 'Reject'}
                         </button>
                       )}
                     </>
@@ -1417,15 +1734,16 @@ export function FacultyAcademicPanel({
                   <button
                     type="button"
                     className="pill-btn secondary compact"
-                    disabled={busyKey === `logs-${s.id}`}
+                    disabled={logsBusy}
                     onClick={() => openLogs(s)}
                   >
-                    <Icon name="fileText" />
-                    Logs
+                    {logsBusy ? <ButtonSpinner size="sm" /> : <Icon name="fileText" />}
+                    {logsBusy ? 'Loading...' : 'Logs'}
                   </button>
                 </div>
               </div>
-            ))
+              )
+            })
           )}
         </div>
       </div>
@@ -1434,6 +1752,7 @@ export function FacultyAcademicPanel({
         token={token}
         classes={classes}
         sessions={sessions}
+        onNotify={onNotify}
       />
 
       <FacultySessionReportsCard
@@ -1444,29 +1763,36 @@ export function FacultyAcademicPanel({
         exportingCsv={busyKey === 'csv'}
         onExportCsv={handleDownloadCsv}
         onReload={onReload}
+        onSyncBackground={onSyncBackground}
+        onNotify={onNotify}
       />
 
       {logsModal && (
         <div className="bento-card">
+          <CardAsyncRibbon active={logsModal.loading} label="Loading audit log..." />
           <div className="home-section-head">
             <h3>Verification Audit · {logsModal.student.rollNumber}</h3>
             <button type="button" className="pill-btn secondary" onClick={() => setLogsModal(null)}>
               Close
             </button>
           </div>
-          <div className="campus-history-list">
-            {logsModal.logs.map((l) => (
-              <div key={l.id} className="campus-history-row">
-                <div>
-                  <strong>{l.action}</strong> ({l.fromStatus || '-'} → {l.toStatus})
-                  <div className="campus-subtext">
-                    {l.actorName} ({l.actorRole}) · {l.remarks || '-'}
+          {logsModal.loading ? (
+            <SectionSkeleton variant="compact-list" label="Loading verification history..." />
+          ) : (
+            <div className="campus-history-list">
+              {logsModal.logs.map((l) => (
+                <div key={l.id} className="campus-history-row">
+                  <div>
+                    <strong>{l.action}</strong> ({l.fromStatus || '-'} → {l.toStatus})
+                    <div className="campus-subtext">
+                      {l.actorName} ({l.actorRole}) · {l.remarks || '-'}
+                    </div>
                   </div>
+                  <span className="campus-subtext">{new Date(l.createdAt).toLocaleString()}</span>
                 </div>
-                <span className="campus-subtext">{new Date(l.createdAt).toLocaleString()}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -1481,6 +1807,8 @@ function FacultySessionReportsCard({
   exportingCsv,
   onExportCsv,
   onReload,
+  onSyncBackground,
+  onNotify,
 }) {
   const [semesterFilter, setSemesterFilter] = useState('ALL')
   const [selectedSessionId, setSelectedSessionId] = useState(null)
@@ -1556,7 +1884,11 @@ function FacultySessionReportsCard({
       })
       const updated = await getSessionSheet(token, sheetState.data.session.id)
       setSheetState({ loading: false, error: '', data: updated })
-      await onReload()
+      if (onNotify) {
+        onNotify('success', `Marked ${nextStatus === 'PRESENT' ? 'Present' : 'Absent'}`)
+      }
+      if (onSyncBackground) void onSyncBackground()
+      else await onReload()
     } catch (err) {
       setSheetState((prev) => ({ ...prev, error: err.message || 'Unable to update attendance.' }))
     } finally {
@@ -1575,11 +1907,14 @@ function FacultySessionReportsCard({
       : entry.marked && entry.otpVerified && !entry.gpsVerified
         ? ' · No GPS fix'
         : ''
+    const presentBusy = actionBusyKey === `${entry.studentId}-PRESENT`
+    const absentBusy = actionBusyKey === `${entry.studentId}-ABSENT`
+    const rowBusy = presentBusy || absentBusy
 
     return (
       <div
         key={`${sessionId}-${entry.studentId}`}
-        className={`campus-history-row ${locationAlert ? 'is-location-alert' : ''}`}
+        className={`campus-history-row ${locationAlert ? 'is-location-alert' : ''} ${rowBusy ? 'is-updating' : ''}`}
       >
         <div>
           <strong>{entry.displayName}</strong>{' '}
@@ -1610,7 +1945,11 @@ function FacultySessionReportsCard({
                   disabled={Boolean(actionBusyKey)}
                   onClick={() => handleSheetOverride(entry.studentId, 'PRESENT')}
                 >
-                  <Icon name="check" />
+                  {actionBusyKey === `${entry.studentId}-PRESENT` ? (
+                    <ButtonSpinner size="sm" />
+                  ) : (
+                    <Icon name="check" />
+                  )}
                   {actionBusyKey === `${entry.studentId}-PRESENT` ? 'Saving...' : 'Mark Present'}
                 </button>
                 <button
@@ -1619,6 +1958,7 @@ function FacultySessionReportsCard({
                   disabled={Boolean(actionBusyKey)}
                   onClick={() => handleSheetOverride(entry.studentId, 'ABSENT')}
                 >
+                  {actionBusyKey === `${entry.studentId}-ABSENT` && <ButtonSpinner size="sm" />}
                   {actionBusyKey === `${entry.studentId}-ABSENT` ? 'Saving...' : 'Mark Absent'}
                 </button>
               </>
@@ -1629,6 +1969,7 @@ function FacultySessionReportsCard({
                 disabled={Boolean(actionBusyKey)}
                 onClick={() => handleSheetOverride(entry.studentId, 'ABSENT')}
               >
+                {actionBusyKey === `${entry.studentId}-ABSENT` && <ButtonSpinner size="sm" />}
                 {actionBusyKey === `${entry.studentId}-ABSENT` ? 'Saving...' : 'Mark Absent'}
               </button>
             ) : (
@@ -1638,7 +1979,11 @@ function FacultySessionReportsCard({
                 disabled={Boolean(actionBusyKey)}
                 onClick={() => handleSheetOverride(entry.studentId, 'PRESENT')}
               >
-                <Icon name="check" />
+                {actionBusyKey === `${entry.studentId}-PRESENT` ? (
+                  <ButtonSpinner size="sm" />
+                ) : (
+                  <Icon name="check" />
+                )}
                 {actionBusyKey === `${entry.studentId}-PRESENT` ? 'Saving...' : 'Mark Present'}
               </button>
             )
@@ -1866,8 +2211,8 @@ function FacultySessionReportsCard({
             disabled={exportingCsv}
             onClick={onExportCsv}
           >
-            <Icon name="download" />
-            {exportingCsv ? 'Exporting…' : 'CSV'}
+            {exportingCsv ? <ButtonSpinner size="sm" /> : <Icon name="download" />}
+            {exportingCsv ? 'Exporting...' : 'CSV'}
           </button>
         </div>
       </div>
@@ -1949,7 +2294,15 @@ function FacultySessionReportsCard({
   )
 }
 
-export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
+export function FacultyCalendarPanel({
+  token,
+  classes,
+  timetable,
+  onReload,
+  onSyncBackground,
+  onPatchWorkspace,
+  onNotify,
+}) {
   const activeClasses = useMemo(
     () => (classes || []).filter((c) => c.active !== false),
     [classes],
@@ -1961,43 +2314,84 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
     endTime: '11:00',
     roomLabel: '',
   }))
-  const [busy, setBusy] = useState(false)
+  const [addingSlot, setAddingSlot] = useState(false)
+  const [togglingSlotId, setTogglingSlotId] = useState(null)
+  const [recentSlotId, setRecentSlotId] = useState(null)
   const [feedback, setFeedback] = useState(null)
+  const slotTimerRef = useRef(null)
   const effectiveClassId = activeClasses.some((c) => String(c.id) === form.facultyClassId)
     ? form.facultyClassId
     : (activeClasses[0]?.id ? String(activeClasses[0].id) : '')
 
+  useEffect(() => {
+    return () => {
+      if (slotTimerRef.current) clearTimeout(slotTimerRef.current)
+    }
+  }, [])
+
+  function flashSlot(slotId) {
+    if (slotTimerRef.current) clearTimeout(slotTimerRef.current)
+    setRecentSlotId(slotId)
+    slotTimerRef.current = setTimeout(() => setRecentSlotId(null), 1300)
+  }
+
   async function handleAddSlot(event) {
     event.preventDefault()
-    if (busy || !effectiveClassId) return
-    setBusy(true)
+    if (addingSlot || !effectiveClassId) return
+    setAddingSlot(true)
     setFeedback(null)
     try {
-      await createTimetableSlot(token, {
+      const created = await createTimetableSlot(token, {
         facultyClassId: Number(effectiveClassId),
         dayOfWeek: form.dayOfWeek,
         startTime: form.startTime,
         endTime: form.endTime,
         roomLabel: form.roomLabel.trim() || null,
       })
+      if (onPatchWorkspace && created) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            timetable: upsertById(prev.facultyData.timetable, created, true),
+          },
+        }))
+      }
+      flashSlot(created?.id)
       setFeedback({ type: 'success', message: 'Routine slot added.' })
-      await onReload()
+      if (onNotify) onNotify('success', 'Routine slot added')
+      if (onSyncBackground) void onSyncBackground()
+      else void onReload()
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
     } finally {
-      setBusy(false)
+      setAddingSlot(false)
     }
   }
 
   async function handleToggleSlot(slot) {
-    setBusy(true)
+    if (togglingSlotId) return
+    setTogglingSlotId(slot.id)
+    setFeedback(null)
     try {
-      await toggleTimetableSlotStatus(token, slot.id, !slot.active)
-      await onReload()
+      const updated = await toggleTimetableSlotStatus(token, slot.id, !slot.active)
+      if (onPatchWorkspace && updated) {
+        onPatchWorkspace((prev) => ({
+          ...prev,
+          facultyData: {
+            ...prev.facultyData,
+            timetable: upsertById(prev.facultyData.timetable, updated, false),
+          },
+        }))
+      }
+      flashSlot(slot.id)
+      if (onNotify) onNotify('success', `${slot.subjectName} routine ${updated.active ? 'activated' : 'paused'}`)
+      if (onSyncBackground) void onSyncBackground()
+      else void onReload()
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
     } finally {
-      setBusy(false)
+      setTogglingSlotId(null)
     }
   }
 
@@ -2005,6 +2399,7 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
     <div className="campus-stack">
       {activeClasses.length > 0 && (
         <form className="bento-card campus-form" onSubmit={handleAddSlot}>
+          <CardAsyncRibbon active={addingSlot} label="Adding routine slot..." />
           <div className="home-section-head">
             <div className="home-icon-heading" title="Add weekly routine slot">
               <span className="home-heading-icon" aria-hidden="true">
@@ -2070,8 +2465,9 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
             </p>
           )}
           <div className="profile-actions-row">
-            <button type="submit" className="pill-btn primary" disabled={busy}>
-              Save Routine Slot
+            <button type="submit" className="pill-btn primary" disabled={addingSlot}>
+              {addingSlot && <ButtonSpinner size="sm" />}
+              {addingSlot ? 'Saving slot...' : 'Save Routine Slot'}
             </button>
           </div>
         </form>
@@ -2104,8 +2500,13 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
             <div className="home-classes-list">
               {timetable
                 .filter((slot) => slot.dayOfWeek === day)
-                .map((slot) => (
-                  <div key={slot.id} className="home-class-row">
+                .map((slot) => {
+                  const slotBusy = togglingSlotId === slot.id
+                  return (
+                  <div
+                    key={slot.id}
+                    className={`home-class-row ${slotBusy ? 'is-updating' : ''} ${recentSlotId === slot.id ? 'campus-saved-highlight' : ''}`}
+                  >
                     <span className={`class-track-dot ${slot.active ? 'ongoing' : 'next'}`} aria-hidden="true" />
                     <span className="class-icon-box tone-purple" aria-hidden="true">
                       <Icon name="calendar" />
@@ -2123,13 +2524,15 @@ export function FacultyCalendarPanel({ token, classes, timetable, onReload }) {
                     <button
                       type="button"
                       className="pill-btn secondary"
-                      disabled={busy}
+                      disabled={Boolean(togglingSlotId)}
                       onClick={() => handleToggleSlot(slot)}
                     >
-                      {slot.active ? 'Active' : 'Paused'}
+                      {slotBusy && <ButtonSpinner size="sm" />}
+                      {slotBusy ? 'Updating...' : slot.active ? 'Active' : 'Paused'}
                     </button>
                   </div>
-                ))}
+                  )
+                })}
             </div>
           </div>
         ))

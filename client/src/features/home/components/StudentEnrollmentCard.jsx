@@ -3,6 +3,7 @@ import { Icon } from '../../../components/Icon'
 import { normalizeBatchSession } from '../../auth/data/campusOptions'
 import { submitStudentEnrollment, updateStudentEnrollment } from '../services/campusApi'
 import { BatchSessionField } from './BatchSessionField'
+import { ButtonSpinner, CardAsyncRibbon } from './CampusLoader'
 
 export function StudentEnrollmentCard({
   token,
@@ -11,6 +12,7 @@ export function StudentEnrollmentCard({
   departments,
   semesters,
   onSaved,
+  onNotify,
 }) {
   const [editing, setEditing] = useState(!student)
   const [busy, setBusy] = useState(false)
@@ -56,9 +58,11 @@ export function StudentEnrollmentCard({
       if (student?.id) {
         await updateStudentEnrollment(token, student.id, payload)
         setNotice('Academic enrollment details updated.')
+        if (onNotify) onNotify('success', 'Academic details updated')
       } else {
         await submitStudentEnrollment(token, { ...payload, userId })
         setNotice('Academic profile submitted! Faculty verification is pending, and you can mark attendance right away.')
+        if (onNotify) onNotify('success', 'Student profile submitted')
       }
       setEditing(false)
       await onSaved()
@@ -149,6 +153,10 @@ export function StudentEnrollmentCard({
 
   return (
     <form className="bento-card campus-form" onSubmit={handleSubmit}>
+      <CardAsyncRibbon
+        active={busy}
+        label={student ? 'Saving academic details...' : 'Submitting student profile...'}
+      />
       <div className="home-section-head">
         <div>
           <h3>{student ? 'Edit Academic Details' : 'Student Setup'}</h3>
@@ -241,7 +249,8 @@ export function StudentEnrollmentCard({
       {departments.length > 0 && semesters.length > 0 && (
         <div className="profile-actions-row">
           <button type="submit" className="pill-btn primary" disabled={busy}>
-            {busy ? 'Saving…' : student ? 'Save & Resubmit' : 'Submit Academic Profile'}
+            {busy && <ButtonSpinner size="sm" />}
+            {busy ? (student ? 'Saving details...' : 'Submitting profile...') : (student ? 'Save & Resubmit' : 'Submit Academic Profile')}
           </button>
         </div>
       )}

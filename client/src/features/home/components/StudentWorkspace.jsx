@@ -16,7 +16,7 @@ import {
   shortBatch,
 } from '../utils/campusFormat'
 import { AttendanceHeatmap } from './AttendanceHeatmap'
-import { AsyncProgressBar, SectionSkeleton } from './CampusLoader'
+import { AsyncProgressBar, ButtonSpinner, CardAsyncRibbon, SectionSkeleton } from './CampusLoader'
 import { RoleOnboardingCard } from './RoleOnboardingCard'
 import { StudentEnrollmentCard } from './StudentEnrollmentCard'
 
@@ -38,10 +38,14 @@ export function StudentLiveSessionsCard({
   openSessions,
   history,
   onAttendanceMarked,
+  onSyncBackground,
+  onPatchWorkspace,
+  onNotify,
 }) {
   const [selectedSessionId, setSelectedSessionId] = useState(null)
   const [otp, setOtp] = useState('')
   const [busyId, setBusyId] = useState(null)
+  const [markPhase, setMarkPhase] = useState('')
   const [feedback, setFeedback] = useState(null)
   const [gpsFailBySession, setGpsFailBySession] = useState({})
 
@@ -72,6 +76,29 @@ export function StudentLiveSessionsCard({
         ? `Marked! Will auto-confirm once faculty approves.${distanceSuffix}`
         : `Attendance marked ${record.status}!${distanceSuffix}`
     setFeedback({ type: 'success', message: statusText })
+    if (onNotify) {
+      onNotify('success', !record.gpsVerified ? 'Submitted for manual review' : 'Attendance marked')
+    }
+  }
+
+  function applyMarkedRecord(record) {
+    if (onPatchWorkspace && record) {
+      onPatchWorkspace((prev) => {
+        const rest = (prev.studentData?.history || []).filter((r) => r.sessionId !== record.sessionId)
+        return {
+          ...prev,
+          studentData: {
+            ...prev.studentData,
+            history: [record, ...rest],
+          },
+        }
+      })
+    }
+    if (onSyncBackground) {
+      void onSyncBackground()
+    } else if (onAttendanceMarked) {
+      void onAttendanceMarked()
+    }
   }
 
   async function submitMark(event, sessionId) {
@@ -83,10 +110,12 @@ export function StudentLiveSessionsCard({
       return
     }
     setBusyId(sessionId)
+    setMarkPhase('gps')
     setFeedback(null)
     let capturedGps = null
     try {
       capturedGps = await captureBrowserLocation()
+      setMarkPhase('otp')
       const record = await markAttendance(token, sessionId, {
         studentUserId: userId,
         otp: trimmedOtp,
@@ -96,7 +125,7 @@ export function StudentLiveSessionsCard({
       showMarkSuccess(record)
       setOtp('')
       setSelectedSessionId(null)
-      await onAttendanceMarked()
+      applyMarkedRecord(record)
     } catch (err) {
       if (err.message && /auto-closed|not open|already been recorded/i.test(err.message)) {
         clearGpsFailure(sessionId)
@@ -125,6 +154,7 @@ export function StudentLiveSessionsCard({
       }
     } finally {
       setBusyId(null)
+      setMarkPhase('')
     }
   }
 
@@ -137,6 +167,7 @@ export function StudentLiveSessionsCard({
     }
     const failInfo = gpsFailBySession[sessionId]
     setBusyId(sessionId)
+    setMarkPhase('review')
     setFeedback(null)
     try {
       const record = await markAttendance(token, sessionId, {
@@ -152,7 +183,7 @@ export function StudentLiveSessionsCard({
       showMarkSuccess(record)
       setOtp('')
       setSelectedSessionId(null)
-      await onAttendanceMarked()
+      applyMarkedRecord(record)
     } catch (err) {
       setFeedback({ type: 'error', message: err.message })
       if (err.message && /auto-closed|not open|already been recorded/i.test(err.message)) {
@@ -165,6 +196,7 @@ export function StudentLiveSessionsCard({
       }
     } finally {
       setBusyId(null)
+      setMarkPhase('')
     }
   }
 
@@ -246,6 +278,16 @@ export function StudentLiveSessionsCard({
             const showUnverifiedConfirm = !existing && isOpen && (gpsFailInfo?.count || 0) >= LOCATION_RETRY_LIMIT
             return (
               <div key={session.id} className="campus-session-box">
+                <CardAsyncRibbon
+                  active={busyId === session.id}
+                  label={
+                    markPhase === 'gps'
+                      ? 'Checking GPS location...'
+                      : markPhase === 'review'
+                        ? 'Submitting for faculty review...'
+                        : 'Verifying attendance OTP...'
+                  }
+                />
                 <div className="campus-session-top">
                   <div className="campus-session-title-wrap">
                     <strong>{session.subjectName}</strong>
@@ -308,9 +350,9 @@ export function StudentLiveSessionsCard({
                         onChange={(e) => setOtp(e.target.value.replace(/\D+/g, '').slice(0, 6))}
                       />
                       <button type="submit" className="pill-btn primary" disabled={busyId === session.id}>
-                        <Icon name={busyId === session.id ? 'mapPin' : 'shieldCheck'} />
+                        {busyId === session.id ? <ButtonSpinner size="sm" /> : <Icon name="shieldCheck" />}
                         {busyId === session.id
-                          ? 'Verifying...'
+                          ? (markPhase === 'gps' ? 'Checking GPS...' : 'Verifying OTP...')
                           : gpsFailInfo?.count > 0 && gpsFailInfo.count < LOCATION_RETRY_LIMIT
                             ? `Retry Check In (${gpsFailInfo.count}/${LOCATION_RETRY_LIMIT})`
                             : 'Verify & Check In'}
@@ -336,8 +378,14 @@ export function StudentLiveSessionsCard({
                             disabled={busyId === session.id}
                             onClick={() => submitUnverifiedMark(session.id)}
                           >
-                            <Icon name="shieldCheck" />
-                            {busyId === session.id ? 'Submitting...' : 'Yes, Mark for Review'}
+                            {busyId === session.id && markPhase === 'review' ? (
+                              <ButtonSpinner size="sm" />
+                            ) : (
+                              <Icon name="shieldCheck" />
+                            )}
+                            {busyId === session.id && markPhase === 'review'
+                              ? 'Submitting...'
+                              : 'Yes, Mark for Review'}
                           </button>
                           <button
                             type="button"
@@ -345,8 +393,12 @@ export function StudentLiveSessionsCard({
                             disabled={busyId === session.id}
                             onClick={() => submitMark(null, session.id)}
                           >
-                            <Icon name="refresh" />
-                            Retry GPS
+                            {busyId === session.id && markPhase !== 'review' ? (
+                              <ButtonSpinner size="sm" />
+                            ) : (
+                              <Icon name="refresh" />
+                            )}
+                            {busyId === session.id && markPhase !== 'review' ? 'Retrying...' : 'Retry GPS'}
                           </button>
                         </div>
                       </div>
@@ -376,6 +428,8 @@ export function StudentAcademicPanel({
   presentTotal,
   absentTotal,
   onReload,
+  onSyncBackground,
+  onNotify,
 }) {
   const [joinCode, setJoinCode] = useState('')
   const [joinBusy, setJoinBusy] = useState(false)
@@ -451,8 +505,10 @@ export function StudentAcademicPanel({
     try {
       const enrolled = await joinClassByCode(token, userId, joinCode.trim().toUpperCase())
       setJoinMsg({ type: 'success', text: `Joined ${enrolled.subjectName} (${enrolled.facultyDisplayName}).` })
+      if (onNotify) onNotify('success', `Joined ${enrolled.subjectName}`)
       setJoinCode('')
-      await onReload()
+      if (onSyncBackground) void onSyncBackground()
+      else await onReload()
     } catch (err) {
       setJoinMsg({ type: 'error', text: err.message })
     } finally {
@@ -485,6 +541,7 @@ export function StudentAcademicPanel({
             departments={departments}
             semesters={semesters}
             onSaved={onReload}
+            onNotify={onNotify}
           />
         ) : (
           <RoleOnboardingCard
@@ -495,6 +552,7 @@ export function StudentAcademicPanel({
             departments={departments}
             semesters={semesters}
             onSaved={onReload}
+            onNotify={onNotify}
           />
         )}
       </div>
@@ -644,6 +702,7 @@ export function StudentAcademicPanel({
 
           <div className="home-panel-grid">
             <div id="academic-subjects" className="bento-card campus-scroll-target">
+              <CardAsyncRibbon active={joinBusy} label="Enrolling in subject..." />
               <div className="home-section-head">
                 <div className="home-icon-heading" title="Join a subject using its class invite code">
                   <span className="home-heading-icon" aria-hidden="true">
@@ -664,8 +723,8 @@ export function StudentAcademicPanel({
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 />
                 <button type="submit" className="pill-btn primary" disabled={joinBusy}>
-                  <Icon name="check" />
-                  {joinBusy ? 'Joining…' : 'Join'}
+                  {joinBusy ? <ButtonSpinner size="sm" /> : <Icon name="check" />}
+                  {joinBusy ? 'Joining...' : 'Join'}
                 </button>
               </form>
               {joinMsg && (
