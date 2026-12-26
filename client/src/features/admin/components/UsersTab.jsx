@@ -272,7 +272,7 @@ export function UsersTab({
       ) : (
         <div className="adm-alert adm-alert-info" role="note">
           <span>
-            <strong>Admin Operator Management:</strong> You are signed in as a standard Admin. Only the Super Admin configured via server environment can view or create additional Admin accounts.
+            Need another Admin account or access update? Please contact the developer.
           </span>
         </div>
       )}

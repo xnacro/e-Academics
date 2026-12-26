@@ -340,7 +340,7 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
           </span>
           <span>e-Campus Admin</span>
           <span className={`adm-badge ${access.superAdmin ? 'adm-badge-purple' : 'adm-badge-blue'}`}>
-            {access.superAdmin ? 'SUPER ADMIN' : 'OPERATOR ADMIN'}
+            {access.superAdmin ? 'SUPER ADMIN' : 'ADMIN'}
           </span>
         </div>
 
