@@ -9,6 +9,7 @@ import com.eacademics.server.dto.admin.AdminOverviewResponse;
 import com.eacademics.server.dto.admin.AdminResponse;
 import com.eacademics.server.dto.admin.AdminStatusRequest;
 import com.eacademics.server.dto.admin.AdminUserSummaryResponse;
+import com.eacademics.server.dto.admin.ChangeAdminPasswordRequest;
 import com.eacademics.server.dto.admin.GrantAdminRequest;
 import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
 import com.eacademics.server.dto.admin.ToggleCrRequest;
@@ -46,6 +47,14 @@ public class AdminController {
     @GetMapping("/me")
     public AdminCallerResponse callerAccess(@AuthenticationPrincipal Jwt jwt) {
         return adminService.getCallerAccess(extractAdminId(jwt));
+    }
+
+    @PatchMapping("/me/password")
+    public ResponseEntity<Void> changeOwnPassword(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody ChangeAdminPasswordRequest request) {
+        adminService.changeOwnPassword(extractAdminId(jwt), request);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/overview")

@@ -9,6 +9,7 @@ import com.eacademics.server.dto.admin.AdminOverviewResponse;
 import com.eacademics.server.dto.admin.AdminResponse;
 import com.eacademics.server.dto.admin.AdminStatusRequest;
 import com.eacademics.server.dto.admin.AdminUserSummaryResponse;
+import com.eacademics.server.dto.admin.ChangeAdminPasswordRequest;
 import com.eacademics.server.dto.admin.GrantAdminRequest;
 import com.eacademics.server.dto.admin.ResetAdminPasswordRequest;
 import com.eacademics.server.dto.admin.ToggleCrRequest;
@@ -334,6 +335,35 @@ public class AdminService {
                 saved.getId().toString(),
                 "Reset password for " + saved.getLoginId());
         return AdminResponse.from(saved);
+    }
+
+    @Transactional
+    public void changeOwnPassword(UUID actorAdminId, ChangeAdminPasswordRequest request) {
+        Objects.requireNonNull(request, "ChangeAdminPasswordRequest is required");
+        Admin actor = findActiveAdmin(actorAdminId);
+        if (actor.isSuperAdmin()) {
+            throw new IllegalArgumentException(
+                    "Super Admin password can only be rotated through encrypted server configuration");
+        }
+        if (request.currentPassword() == null || request.currentPassword().isBlank()
+                || !passwordEncoder.matches(request.currentPassword(), actor.getPasswordHash())) {
+            throw new IllegalArgumentException("Current password is incorrect");
+        }
+
+        String newRawPassword = validateRawPassword(request.newPassword());
+        if (passwordEncoder.matches(newRawPassword, actor.getPasswordHash())) {
+            throw new IllegalArgumentException("New password must be different from your current password");
+        }
+
+        actor.setPasswordHash(passwordEncoder.encode(newRawPassword));
+        adminRepository.saveAndFlush(actor);
+
+        recordAudit(
+                actor,
+                "CHANGE_OWN_PASSWORD",
+                "ADMIN",
+                actor.getId().toString(),
+                "Changed password for " + actor.getLoginId());
     }
 
     @Transactional

@@ -10,6 +10,8 @@ const apiRequest = (path, method, token, body) =>
 
 export const loginAdmin = (payload) => apiRequest('/admin/auth/login', 'POST', null, payload)
 export const getCallerAccess = (token) => apiRequest('/admin/me', 'GET', token)
+export const changeOwnAdminPassword = (token, payload) =>
+  apiRequest('/admin/me/password', 'PATCH', token, payload)
 export const getOverview = (token) => apiRequest('/admin/overview', 'GET', token)
 export const listUsers = (token, { query, role } = {}) =>
   apiRequest('/admin/users' + buildQuery({ query, role }), 'GET', token)

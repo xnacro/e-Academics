@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../../components/Icon'
 import {
+  changeOwnAdminPassword,
   getAuditLogs,
   getCallerAccess,
   getOverview,
@@ -108,6 +109,11 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
   const [accessError, setAccessError] = useState('')
   const [notice, setNotice] = useState(null)
   const [showCreateAdmin, setShowCreateAdmin] = useState(false)
+  const [changePwdOpen, setChangePwdOpen] = useState(false)
+  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
+  const [showPwdFields, setShowPwdFields] = useState({ current: false, next: false, confirm: false })
+  const [pwdBusy, setPwdBusy] = useState(false)
+  const [pwdError, setPwdError] = useState('')
   const [auditQuery, setAuditQuery] = useState('')
   const [auditAction, setAuditAction] = useState('ALL')
 
@@ -244,6 +250,55 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
     setShowCreateAdmin(true)
   }
 
+  function openChangePasswordModal() {
+    setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+    setShowPwdFields({ current: false, next: false, confirm: false })
+    setPwdError('')
+    setChangePwdOpen(true)
+  }
+
+  function closeChangePasswordModal() {
+    if (pwdBusy) return
+    setChangePwdOpen(false)
+    setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+    setPwdError('')
+  }
+
+  async function submitChangeOwnPassword(event) {
+    event.preventDefault()
+    if (pwdBusy) return
+    setPwdError('')
+
+    if (pwdForm.newPassword.length < 8) {
+      setPwdError('New password must be at least 8 characters.')
+      return
+    }
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      setPwdError('New password and confirmation do not match.')
+      return
+    }
+    if (pwdForm.currentPassword === pwdForm.newPassword) {
+      setPwdError('New password must be different from your current password.')
+      return
+    }
+
+    setPwdBusy(true)
+    try {
+      await changeOwnAdminPassword(token, {
+        currentPassword: pwdForm.currentPassword,
+        newPassword: pwdForm.newPassword,
+      })
+      setChangePwdOpen(false)
+      setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+      notify('success', 'Your password has been updated.')
+      void getAuditLogs(token, 60).then(setAuditLogs).catch(() => {})
+    } catch (err) {
+      setPwdError(err.message || 'Unable to update password.')
+    } finally {
+      setPwdBusy(false)
+    }
+  }
+
   const auditActions = useMemo(() => {
     const unique = Array.from(new Set(auditLogs.map((l) => l.action).filter(Boolean)))
     return unique.sort()
@@ -356,6 +411,16 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
               onClick={openCreateAdminFlow}
             >
               <span>+ Create Admin</span>
+            </button>
+          )}
+          {!access.superAdmin && (
+            <button
+              type="button"
+              className="adm-btn adm-btn-dark adm-btn-sm"
+              onClick={openChangePasswordModal}
+            >
+              <Icon name="lock" />
+              <span>Change Password</span>
             </button>
           )}
           <button
@@ -749,6 +814,125 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
           </div>
         )}
       </main>
+
+      {changePwdOpen && (
+        <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="adm-modal">
+            {pwdBusy && (
+              <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+            )}
+            <div className="adm-card-header">
+              <div className="adm-title-wrap">
+                <span className="adm-head-icon tone-amber" aria-hidden="true"><Icon name="lock" /></span>
+                <div>
+                  <h3 className="adm-title">Change Password</h3>
+                  <span className="adm-muted">Update your sign-in password.</span>
+                </div>
+              </div>
+              <button type="button" className="adm-btn adm-btn-sm" disabled={pwdBusy} onClick={closeChangePasswordModal}>
+                Close
+              </button>
+            </div>
+
+            {pwdError && (
+              <div className="adm-alert adm-alert-error" role="alert">
+                <span>{pwdError}</span>
+              </div>
+            )}
+
+            <form onSubmit={submitChangeOwnPassword} className="adm-field" style={{ gap: 11 }}>
+              <div className="adm-field">
+                <label htmlFor="adm-cur-pwd">Current Password</label>
+                <div className="adm-input-wrap">
+                  <span className="adm-input-icon" aria-hidden="true"><Icon name="lock" /></span>
+                  <input
+                    id="adm-cur-pwd"
+                    className="adm-input has-icon has-eye"
+                    type={showPwdFields.current ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    placeholder="Enter current password"
+                    value={pwdForm.currentPassword}
+                    onChange={(e) => setPwdForm((p) => ({ ...p, currentPassword: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    className="adm-eye-btn"
+                    onClick={() => setShowPwdFields((s) => ({ ...s, current: !s.current }))}
+                    aria-label={showPwdFields.current ? 'Hide password' : 'Show password'}
+                  >
+                    <Icon name={showPwdFields.current ? 'eyeOff' : 'eye'} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="adm-field">
+                <label htmlFor="adm-new-pwd">New Password (min 8 characters)</label>
+                <div className="adm-input-wrap">
+                  <span className="adm-input-icon" aria-hidden="true"><Icon name="lock" /></span>
+                  <input
+                    id="adm-new-pwd"
+                    className="adm-input has-icon has-eye"
+                    type={showPwdFields.next ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters"
+                    value={pwdForm.newPassword}
+                    onChange={(e) => setPwdForm((p) => ({ ...p, newPassword: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    className="adm-eye-btn"
+                    onClick={() => setShowPwdFields((s) => ({ ...s, next: !s.next }))}
+                    aria-label={showPwdFields.next ? 'Hide password' : 'Show password'}
+                  >
+                    <Icon name={showPwdFields.next ? 'eyeOff' : 'eye'} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="adm-field">
+                <label htmlFor="adm-confirm-pwd">Confirm New Password</label>
+                <div className="adm-input-wrap">
+                  <span className="adm-input-icon" aria-hidden="true"><Icon name="lock" /></span>
+                  <input
+                    id="adm-confirm-pwd"
+                    className="adm-input has-icon has-eye"
+                    type={showPwdFields.confirm ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    placeholder="Re-enter new password"
+                    value={pwdForm.confirmPassword}
+                    onChange={(e) => setPwdForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    className="adm-eye-btn"
+                    onClick={() => setShowPwdFields((s) => ({ ...s, confirm: !s.confirm }))}
+                    aria-label={showPwdFields.confirm ? 'Hide password' : 'Show password'}
+                  >
+                    <Icon name={showPwdFields.confirm ? 'eyeOff' : 'eye'} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="adm-row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
+                <button type="button" className="adm-btn" disabled={pwdBusy} onClick={closeChangePasswordModal}>
+                  Cancel
+                </button>
+                <button type="submit" className="adm-btn adm-btn-primary" disabled={pwdBusy}>
+                  {pwdBusy && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                  {pwdBusy ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {notice?.message && (
         <div className="adm-snackbar-wrap" aria-live="polite" aria-atomic="true">

@@ -974,4 +974,102 @@ class AdminWorkflowTests {
         mockMvc.perform(get("/api/attendance-sessions/" + sessionId).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    void standardAdminCanChangeOwnPasswordEndToEnd() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String loginId = "selfpwd." + suffix + "@campus.edu";
+        String initialSecret = "OldPass#1234";
+        String rotatedSecret = "NewPass#5678";
+
+        adminRepository.saveAndFlush(new Admin(
+                loginId,
+                "Self Password Admin",
+                passwordEncoder.encode(initialSecret),
+                false,
+                null,
+                "Self-service password test"));
+
+        Admin superAdmin = adminRepository.findFirstBySuperAdminTrueOrderByCreatedAtAsc()
+                .orElseGet(() -> adminRepository.saveAndFlush(new Admin(
+                        "super.pwd." + suffix + "@campus.edu",
+                        "Super Admin",
+                        passwordEncoder.encode("SuperPass#9999"),
+                        true,
+                        null,
+                        "Super")));
+
+        AdminAuthResponse loginBefore = adminAuthService.login(new AdminLoginRequest(loginId, initialSecret));
+        String stdToken = loginBefore.accessToken();
+        String superToken = jwtTokenService.issueAdminToken(superAdmin);
+
+        // Wrong current password returns 400 (never 401 so active session isn't logged out)
+        mockMvc.perform(patch("/api/admin/me/password")
+                        .header("Authorization", "Bearer " + stdToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "currentPassword": "WrongOldPassword",
+                                  "newPassword": "%s"
+                                }
+                                """.formatted(rotatedSecret)))
+                .andExpect(status().isBadRequest());
+
+        // Super Admin password cannot be mutated via API (remains env-managed)
+        mockMvc.perform(patch("/api/admin/me/password")
+                        .header("Authorization", "Bearer " + superToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "currentPassword": "SuperPass#9999",
+                                  "newPassword": "NewSuperPass#9999"
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+
+        // Standard admin changes own password cleanly (204)
+        mockMvc.perform(patch("/api/admin/me/password")
+                        .header("Authorization", "Bearer " + stdToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "currentPassword": "%s",
+                                  "newPassword": "%s"
+                                }
+                                """.formatted(initialSecret, rotatedSecret)))
+                .andExpect(status().isNoContent());
+
+        // Old password now fails; new password signs in cleanly
+        assertThrows(BadCredentialsException.class,
+                () -> adminAuthService.login(new AdminLoginRequest(loginId, initialSecret)));
+        AdminAuthResponse loginAfter = adminAuthService.login(new AdminLoginRequest(loginId, rotatedSecret));
+        assertNotNull(loginAfter.accessToken());
+
+        // Reusing the same password as current is rejected
+        mockMvc.perform(patch("/api/admin/me/password")
+                        .header("Authorization", "Bearer " + loginAfter.accessToken())
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "currentPassword": "%s",
+                                  "newPassword": "%s"
+                                }
+                                """.formatted(rotatedSecret, rotatedSecret)))
+                .andExpect(status().isBadRequest());
+
+        // Campus user cannot invoke /api/admin/me/password
+        Account campusUser = authService.createAccount("campus." + suffix + "@example.com", "Campus User");
+        accountRepository.flush();
+        String campusToken = jwtTokenService.issueAccessToken(campusUser);
+        mockMvc.perform(patch("/api/admin/me/password")
+                        .header("Authorization", "Bearer " + campusToken)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "currentPassword": "Anything123",
+                                  "newPassword": "UpdatedPass#123"
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+    }
 }
