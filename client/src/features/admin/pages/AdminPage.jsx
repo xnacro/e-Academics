@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Icon } from '../../../components/Icon'
 import {
   getAuditLogs,
   getCallerAccess,
@@ -20,13 +21,84 @@ import { UsersTab } from '../components/UsersTab'
 import '../admin.css'
 
 const TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'users', label: 'Users & Roles' },
-  { id: 'academics', label: 'Academics Setup' },
-  { id: 'people', label: 'Faculty & Students' },
-  { id: 'sessions', label: 'Sessions & Export' },
-  { id: 'audit', label: 'Audit Logs' },
+  { id: 'overview', label: 'Overview', icon: 'grid' },
+  { id: 'users', label: 'Users & Roles', icon: 'users' },
+  { id: 'academics', label: 'Academics Setup', icon: 'building' },
+  { id: 'people', label: 'Faculty & Students', icon: 'shieldCheck' },
+  { id: 'sessions', label: 'Sessions & Export', icon: 'clipboard' },
+  { id: 'audit', label: 'Audit Logs', icon: 'fileText' },
 ]
+
+function AdminWorkspaceSkeleton() {
+  return (
+    <div className="adm-shell" aria-busy="true" aria-label="Loading admin console">
+      <header className="adm-topbar">
+        <div className="adm-brand">
+          <span className="adm-brand-icon" aria-hidden="true">
+            <Icon name="shieldCheck" />
+          </span>
+          <span>e-Campus Admin</span>
+          <span className="adm-skel-pill is-dark" aria-hidden="true" />
+        </div>
+        <div className="adm-row" aria-hidden="true">
+          <span className="adm-skel-pill is-dark is-wide" />
+          <span className="adm-skel-pill is-dark" />
+        </div>
+        <div className="adm-async-track is-bottom" aria-hidden="true">
+          <span className="adm-async-bar" />
+        </div>
+      </header>
+
+      <main className="adm-main">
+        <div className="adm-tabs adm-skel-tabs" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <span key={i} className="adm-skel-tab" />
+          ))}
+        </div>
+
+        <div className="adm-hero-banner adm-skel-hero" aria-hidden="true">
+          <div style={{ flex: 1, minWidth: 220, display: 'grid', gap: 10 }}>
+            <span className="adm-skel-line w-sm" />
+            <span className="adm-skel-line w-lg" />
+          </div>
+          <div className="adm-row">
+            <span className="adm-skel-btn" />
+            <span className="adm-skel-btn" />
+          </div>
+        </div>
+
+        <div className="adm-grid-kpi" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="adm-kpi">
+              <div className="adm-kpi-top">
+                <span className="adm-skel-line w-sm" />
+                <span className="adm-skel-square" />
+              </div>
+              <span className="adm-skel-num" />
+              <span className="adm-skel-line w-md" />
+            </div>
+          ))}
+        </div>
+
+        <div className="adm-grid-2" aria-hidden="true">
+          {[0, 1].map((card) => (
+            <div key={card} className="adm-card">
+              <div className="adm-card-header">
+                <span className="adm-skel-line w-md" />
+                <span className="adm-skel-btn" />
+              </div>
+              <div className="adm-skel-rows">
+                {[0, 1, 2, 3].map((row) => (
+                  <span key={row} className="adm-skel-row" />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </main>
+    </div>
+  )
+}
 
 export function AdminPage({ token, initialAccess = null, onSignOut }) {
   const [tab, setTab] = useState('overview')
@@ -35,6 +107,9 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
   const [access, setAccess] = useState(initialAccess)
   const [accessError, setAccessError] = useState('')
   const [notice, setNotice] = useState(null)
+  const [showCreateAdmin, setShowCreateAdmin] = useState(false)
+  const [auditQuery, setAuditQuery] = useState('')
+  const [auditAction, setAuditAction] = useState('ALL')
 
   const [overview, setOverview] = useState(null)
   const [users, setUsers] = useState([])
@@ -48,8 +123,26 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
   const [sessions, setSessions] = useState([])
   const [auditLogs, setAuditLogs] = useState([])
 
+  const noticeTimerRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    }
+  }, [])
+
   const notify = useCallback((type, message) => {
-    setNotice({ type, message })
+    if (!message) return
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    setNotice({ id: Date.now(), type: type || 'success', message })
+    noticeTimerRef.current = setTimeout(() => {
+      setNotice(null)
+    }, 3600)
+  }, [])
+
+  const dismissNotice = useCallback(() => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    setNotice(null)
   }, [])
 
   const loadWorkspaceData = useCallback(async (isSuperAdmin) => {
@@ -138,6 +231,7 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
     setRefreshing(true)
     try {
       await loadWorkspaceData(Boolean(access?.superAdmin))
+      notify('success', 'Admin workspace synced.')
     } catch (err) {
       notify('error', err.message)
     } finally {
@@ -145,32 +239,55 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
     }
   }
 
+  function openCreateAdminFlow() {
+    setTab('users')
+    setShowCreateAdmin(true)
+  }
+
+  const auditActions = useMemo(() => {
+    const unique = Array.from(new Set(auditLogs.map((l) => l.action).filter(Boolean)))
+    return unique.sort()
+  }, [auditLogs])
+
+  const filteredAuditLogs = useMemo(() => {
+    const needle = auditQuery.trim().toLowerCase()
+    return auditLogs.filter((l) => {
+      if (auditAction !== 'ALL' && l.action !== auditAction) return false
+      if (!needle) return true
+      const text = [l.actorName, l.actorLoginId, l.action, l.targetType, l.summary]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      return text.includes(needle)
+    })
+  }, [auditLogs, auditQuery, auditAction])
+
   if (loading) {
-    return (
-      <div className="adm-login-wrap">
-        <div className="adm-login-card" style={{ textAlign: 'center', padding: '28px 24px' }}>
-          <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontWeight: 600 }}>
-            <span className="adm-spinner" style={{ color: '#2563eb' }} aria-hidden="true" />
-            <span>Loading Admin Console...</span>
-          </div>
-        </div>
-      </div>
-    )
+    return <AdminWorkspaceSkeleton />
   }
 
   if (accessError) {
     return (
       <div className="adm-login-wrap">
         <div className="adm-login-card">
-          <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>Admin Console Unavailable</h2>
+          <div className="adm-login-hero">
+            <div className="adm-login-emblem" style={{ background: '#dc2626' }} aria-hidden="true">
+              <Icon name="lock" />
+            </div>
+            <div>
+              <span className="adm-login-kicker">Connection Issue</span>
+              <h2 className="adm-login-title">Admin Console Unavailable</h2>
+            </div>
+          </div>
           <div className="adm-alert adm-alert-error">{accessError}</div>
-          <div className="adm-row">
-            <button type="button" className="adm-btn adm-btn-primary" onClick={retryInitialLoad}>
-              Retry
-            </button>
+          <div className="adm-row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="adm-btn" onClick={onSignOut}>
-              Sign Out
+              <Icon name="logOut" />
+              <span>Sign Out</span>
+            </button>
+            <button type="button" className="adm-btn adm-btn-primary" onClick={retryInitialLoad}>
+              <Icon name="refresh" />
+              <span>Retry</span>
             </button>
           </div>
         </div>
@@ -182,17 +299,27 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
     return (
       <div className="adm-login-wrap">
         <div className="adm-login-card">
-          <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>403 · Admin Access Required</h2>
-          <p className="adm-muted" style={{ margin: '0 0 16px' }}>
-            Admin operator privileges are required to view this console.
-          </p>
-          <div className="adm-row">
-            <a href="/" className="adm-btn adm-btn-primary">
-              Back to Campus Portal
-            </a>
+          <div className="adm-login-hero">
+            <div className="adm-login-emblem" aria-hidden="true">
+              <Icon name="lock" />
+            </div>
+            <div>
+              <span className="adm-login-kicker">403 · Restricted</span>
+              <h2 className="adm-login-title">Admin Access Required</h2>
+              <p className="adm-login-sub">
+                Admin operator privileges are required to open this console.
+              </p>
+            </div>
+          </div>
+          <div className="adm-row" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="adm-btn" onClick={onSignOut}>
-              Sign Out
+              <Icon name="logOut" />
+              <span>Sign Out</span>
             </button>
+            <a href="/" className="adm-btn adm-btn-primary">
+              <Icon name="home" />
+              <span>Back to Campus Portal</span>
+            </a>
           </div>
         </div>
       </div>
@@ -202,35 +329,53 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
   const pendingStudentsList = students.filter((s) => s.verificationStatus === 'PENDING' && s.active)
   const pendingFacultyList = faculty.filter((f) => f.verificationStatus === 'PENDING' && f.active)
   const totalPendingPeople = pendingStudentsList.length + pendingFacultyList.length
+  const managedAdminsCount = admins.filter((a) => !a.superAdmin).length
 
   return (
     <div className="adm-shell">
       <header className="adm-topbar">
         <div className="adm-brand">
+          <span className="adm-brand-icon" aria-hidden="true">
+            <Icon name="shieldCheck" />
+          </span>
           <span>e-Campus Admin</span>
-          <span className="adm-badge adm-badge-purple">
-            {access.superAdmin ? 'SUPER ADMIN' : 'ADMIN'}
+          <span className={`adm-badge ${access.superAdmin ? 'adm-badge-purple' : 'adm-badge-blue'}`}>
+            {access.superAdmin ? 'SUPER ADMIN' : 'OPERATOR ADMIN'}
           </span>
         </div>
 
         <div className="adm-row">
-          <span style={{ fontSize: 13, color: '#cbd5e1' }}>
-            {access.displayName} ({access.loginId})
+          <span className="adm-operator-chip" title={access.loginId}>
+            <Icon name="user" />
+            <span>{access.displayName}</span>
           </span>
+          {access.superAdmin && (
+            <button
+              type="button"
+              className="adm-btn adm-btn-primary adm-btn-sm"
+              onClick={openCreateAdminFlow}
+            >
+              <span>+ Create Admin</span>
+            </button>
+          )}
           <button
             type="button"
             className="adm-btn adm-btn-dark adm-btn-sm"
             disabled={refreshing}
             onClick={refreshDataOnly}
           >
-            {refreshing && <span className="adm-spinner is-sm" aria-hidden="true" />}
-            {refreshing ? 'Refreshing...' : 'Refresh'}
+            <span className={refreshing ? 'adm-spin-icon' : ''} aria-hidden="true">
+              <Icon name="refresh" />
+            </span>
+            <span>{refreshing ? 'Syncing...' : 'Refresh'}</span>
           </button>
           <a href="/" className="adm-btn adm-btn-dark adm-btn-sm">
-            e-Campus
+            <Icon name="home" />
+            <span>e-Campus</span>
           </a>
           <button type="button" className="adm-btn adm-btn-danger adm-btn-sm" onClick={onSignOut}>
-            Sign Out
+            <Icon name="logOut" />
+            <span>Sign Out</span>
           </button>
         </div>
         {refreshing && (
@@ -241,22 +386,6 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
       </header>
 
       <main className="adm-main">
-        {notice && (
-          <div
-            className={`adm-alert ${notice.type === 'error' ? 'adm-alert-error' : 'adm-alert-success'}`}
-            role="status"
-          >
-            <span>{notice.message}</span>
-            <button
-              type="button"
-              className="adm-btn adm-btn-sm"
-              onClick={() => setNotice(null)}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
         <nav className="adm-tabs" aria-label="Admin sections">
           {TABS.map((t) => (
             <button
@@ -265,18 +394,47 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
               className={`adm-tab ${tab === t.id ? 'is-active' : ''}`}
               onClick={() => setTab(t.id)}
             >
-              {t.label}
-              {t.id === 'people' && totalPendingPeople > 0
-                ? ` (${totalPendingPeople} pending)`
-                : ''}
+              <Icon name={t.icon} />
+              <span>{t.label}</span>
+              {t.id === 'people' && totalPendingPeople > 0 && (
+                <span className="adm-tab-pill">{totalPendingPeople}</span>
+              )}
+              {t.id === 'users' && access.superAdmin && managedAdminsCount > 0 && (
+                <span className="adm-tab-pill" style={{ background: '#e0e7ff', color: '#3730a3' }}>
+                  {managedAdminsCount} admins
+                </span>
+              )}
             </button>
           ))}
         </nav>
 
         {tab === 'overview' && overview && (
           <>
+            <section className="adm-hero-banner" aria-label="Admin quick actions">
+              <div>
+                <h2>Welcome back, {access.displayName}</h2>
+                <p>
+                  {access.superAdmin
+                    ? 'You have Super Admin privileges: manage campus academics, verify faculty and students, and provision new Admins.'
+                    : 'Manage verification requests, user statuses, academic structure, and attendance reports.'}
+                </p>
+              </div>
+              <div className="adm-row">
+                {access.superAdmin && (
+                  <button type="button" className="adm-btn adm-btn-primary" onClick={openCreateAdminFlow}>
+                    <Icon name="shieldCheck" />
+                    <span>+ Create New Admin</span>
+                  </button>
+                )}
+                <button type="button" className="adm-btn" onClick={() => setTab('sessions')}>
+                  <Icon name="download" />
+                  <span>Sessions & Export</span>
+                </button>
+              </div>
+            </section>
+
             {pendingFacultyList.length > 0 && (
-              <div className="adm-alert adm-alert-warn" role="status" style={{ marginBottom: 14 }}>
+              <div className="adm-alert adm-alert-warn" role="status">
                 <span>
                   <strong>Action needed:</strong> {pendingFacultyList.length} faculty access request(s) awaiting Admin verification before they can access campus tools.
                 </span>
@@ -291,42 +449,68 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
             )}
 
             <div className="adm-grid-kpi">
-              <div className="adm-kpi">
-                <div className="adm-kpi-label">Registered Accounts</div>
+              <button type="button" className="adm-kpi is-clickable" onClick={() => setTab('users')}>
+                <div className="adm-kpi-top">
+                  <span className="adm-kpi-label">Registered Accounts</span>
+                  <span className="adm-kpi-icon tone-blue" aria-hidden="true"><Icon name="users" /></span>
+                </div>
                 <div className="adm-kpi-value">{overview.totalAccounts}</div>
                 <div className="adm-kpi-sub">{overview.activeAccounts} active · {overview.activeAdmins} admins</div>
-              </div>
-              <div className="adm-kpi">
-                <div className="adm-kpi-label">Departments</div>
+              </button>
+
+              <button type="button" className="adm-kpi is-clickable" onClick={() => setTab('academics')}>
+                <div className="adm-kpi-top">
+                  <span className="adm-kpi-label">Departments</span>
+                  <span className="adm-kpi-icon tone-indigo" aria-hidden="true"><Icon name="building" /></span>
+                </div>
                 <div className="adm-kpi-value">{overview.activeDepartments}</div>
                 <div className="adm-kpi-sub">{overview.totalDepartments} total configured</div>
-              </div>
-              <div className="adm-kpi">
-                <div className="adm-kpi-label">Years & Semesters</div>
+              </button>
+
+              <button type="button" className="adm-kpi is-clickable" onClick={() => setTab('academics')}>
+                <div className="adm-kpi-top">
+                  <span className="adm-kpi-label">Years & Semesters</span>
+                  <span className="adm-kpi-icon tone-purple" aria-hidden="true"><Icon name="calendar" /></span>
+                </div>
                 <div className="adm-kpi-value">{overview.activeSemesters}</div>
                 <div className="adm-kpi-sub">{overview.totalAcademicYears} academic years · {overview.totalSemesters} semesters</div>
-              </div>
-              <div className="adm-kpi">
-                <div className="adm-kpi-label">Faculty</div>
+              </button>
+
+              <button type="button" className="adm-kpi is-clickable" onClick={() => setTab('people')}>
+                <div className="adm-kpi-top">
+                  <span className="adm-kpi-label">Faculty</span>
+                  <span className="adm-kpi-icon tone-amber" aria-hidden="true"><Icon name="shieldCheck" /></span>
+                </div>
                 <div className="adm-kpi-value">{overview.activeFaculty}</div>
                 <div className="adm-kpi-sub">{overview.pendingFaculty || 0} pending · {overview.totalFaculty} total records</div>
-              </div>
-              <div className="adm-kpi">
-                <div className="adm-kpi-label">Students</div>
+              </button>
+
+              <button type="button" className="adm-kpi is-clickable" onClick={() => setTab('people')}>
+                <div className="adm-kpi-top">
+                  <span className="adm-kpi-label">Students</span>
+                  <span className="adm-kpi-icon tone-green" aria-hidden="true"><Icon name="cap" /></span>
+                </div>
                 <div className="adm-kpi-value">{overview.verifiedStudents}</div>
                 <div className="adm-kpi-sub">{overview.pendingStudents} pending · {overview.totalStudents} total</div>
-              </div>
-              <div className="adm-kpi">
-                <div className="adm-kpi-label">Classes & Live Sessions</div>
+              </button>
+
+              <button type="button" className="adm-kpi is-clickable" onClick={() => setTab('sessions')}>
+                <div className="adm-kpi-top">
+                  <span className="adm-kpi-label">Classes & Live Sessions</span>
+                  <span className="adm-kpi-icon tone-teal" aria-hidden="true"><Icon name="barChart" /></span>
+                </div>
                 <div className="adm-kpi-value">{overview.openAttendanceSessions}</div>
                 <div className="adm-kpi-sub">open now · {overview.activeClasses} active classes</div>
-              </div>
+              </button>
             </div>
 
             <div className="adm-grid-2">
               <div className="adm-card">
                 <div className="adm-card-header">
-                  <h3 className="adm-title">Pending Faculty Requests ({pendingFacultyList.length})</h3>
+                  <div className="adm-title-wrap">
+                    <span className="adm-head-icon tone-amber" aria-hidden="true"><Icon name="shieldCheck" /></span>
+                    <h3 className="adm-title">Pending Faculty Requests ({pendingFacultyList.length})</h3>
+                  </div>
                   <button
                     type="button"
                     className="adm-btn adm-btn-sm adm-btn-primary"
@@ -365,7 +549,10 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
 
               <div className="adm-card">
                 <div className="adm-card-header">
-                  <h3 className="adm-title">Pending Student Verifications ({pendingStudentsList.length})</h3>
+                  <div className="adm-title-wrap">
+                    <span className="adm-head-icon tone-green" aria-hidden="true"><Icon name="cap" /></span>
+                    <h3 className="adm-title">Pending Student Verifications ({pendingStudentsList.length})</h3>
+                  </div>
                   <button
                     type="button"
                     className="adm-btn adm-btn-sm adm-btn-primary"
@@ -409,7 +596,10 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
 
               <div className="adm-card">
                 <div className="adm-card-header">
-                  <h3 className="adm-title">Recent Activity</h3>
+                  <div className="adm-title-wrap">
+                    <span className="adm-head-icon tone-purple" aria-hidden="true"><Icon name="fileText" /></span>
+                    <h3 className="adm-title">Recent Activity</h3>
+                  </div>
                   <button type="button" className="adm-btn adm-btn-sm" onClick={() => setTab('audit')}>
                     Full Log
                   </button>
@@ -450,6 +640,9 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
             users={users}
             admins={admins}
             departments={departments}
+            showCreateAdmin={showCreateAdmin}
+            onOpenCreateAdmin={() => setShowCreateAdmin(true)}
+            onCloseCreateAdmin={() => setShowCreateAdmin(false)}
             onUsersChange={setUsers}
             onRefreshAll={refreshDataOnly}
             onNotify={notify}
@@ -493,7 +686,32 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
         {tab === 'audit' && (
           <div className="adm-card">
             <div className="adm-card-header">
-              <h3 className="adm-title">Audit Logs ({auditLogs.length})</h3>
+              <div className="adm-title-wrap">
+                <span className="adm-head-icon tone-purple" aria-hidden="true"><Icon name="fileText" /></span>
+                <h3 className="adm-title">Audit Logs ({filteredAuditLogs.length})</h3>
+              </div>
+              <div className="adm-row">
+                <div className="adm-input-wrap" style={{ width: 220 }}>
+                  <span className="adm-input-icon" aria-hidden="true"><Icon name="search" /></span>
+                  <input
+                    className="adm-input has-icon"
+                    placeholder="Filter actor, target, summary..."
+                    value={auditQuery}
+                    onChange={(e) => setAuditQuery(e.target.value)}
+                  />
+                </div>
+                <select
+                  className="adm-select"
+                  style={{ width: 190 }}
+                  value={auditAction}
+                  onChange={(e) => setAuditAction(e.target.value)}
+                >
+                  <option value="ALL">All Actions</option>
+                  {auditActions.map((act) => (
+                    <option key={act} value={act}>{act}</option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div className="adm-table-wrap">
               <table className="adm-table">
@@ -507,12 +725,12 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {auditLogs.length === 0 ? (
+                  {filteredAuditLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="adm-muted">No audit logs found.</td>
+                      <td colSpan={5} className="adm-muted">No matching audit logs found.</td>
                     </tr>
                   ) : (
-                    auditLogs.map((l) => (
+                    filteredAuditLogs.map((l) => (
                       <tr key={l.id}>
                         <td className="adm-muted">{new Date(l.createdAt).toLocaleString()}</td>
                         <td>
@@ -531,6 +749,25 @@ export function AdminPage({ token, initialAccess = null, onSignOut }) {
           </div>
         )}
       </main>
+
+      {notice?.message && (
+        <div className="adm-snackbar-wrap" aria-live="polite" aria-atomic="true">
+          <div className={`adm-snackbar ${notice.type === 'error' ? 'tone-error' : ''}`} role="status">
+            <span className="adm-snackbar-icon" aria-hidden="true">
+              <Icon name={notice.type === 'error' ? 'lock' : 'check'} />
+            </span>
+            <span>{notice.message}</span>
+            <button
+              type="button"
+              className="adm-snackbar-close"
+              onClick={dismissNotice}
+              aria-label="Dismiss notification"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

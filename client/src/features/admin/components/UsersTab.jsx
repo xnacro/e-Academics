@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Icon } from '../../../components/Icon'
 import {
   assignFaculty,
   grantAdmin,
@@ -24,6 +25,9 @@ export function UsersTab({
   users,
   admins,
   departments,
+  showCreateAdmin,
+  onOpenCreateAdmin,
+  onCloseCreateAdmin,
   onUsersChange,
   onRefreshAll,
   onNotify,
@@ -34,7 +38,8 @@ export function UsersTab({
   const [facultyTarget, setFacultyTarget] = useState(null)
   const [facultyForm, setFacultyForm] = useState({ departmentId: '', employeeCode: '', designation: '' })
 
-  const [showCreateAdmin, setShowCreateAdmin] = useState(false)
+  const [localCreateAdmin, setLocalCreateAdmin] = useState(false)
+  const [showCreatePassword, setShowCreatePassword] = useState(false)
   const [createAdminForm, setCreateAdminForm] = useState({
     loginId: '',
     displayName: '',
@@ -43,6 +48,21 @@ export function UsersTab({
   })
   const [passwordTarget, setPasswordTarget] = useState(null)
   const [nextAdminPassword, setNextAdminPassword] = useState('')
+  const [showResetPassword, setShowResetPassword] = useState(false)
+
+  const isCreateAdminOpen = typeof showCreateAdmin === 'boolean' ? showCreateAdmin : localCreateAdmin
+
+  function openCreateAdminModal() {
+    setCreateAdminForm({ loginId: '', displayName: '', password: '', notes: '' })
+    setShowCreatePassword(false)
+    if (onOpenCreateAdmin) onOpenCreateAdmin()
+    else setLocalCreateAdmin(true)
+  }
+
+  function closeCreateAdminModal() {
+    if (onCloseCreateAdmin) onCloseCreateAdmin()
+    else setLocalCreateAdmin(false)
+  }
 
   const activeDepartments = useMemo(
     () => (departments || []).filter((d) => d.active),
@@ -105,11 +125,6 @@ export function UsersTab({
     }
   }
 
-  function openCreateAdminModal() {
-    setCreateAdminForm({ loginId: '', displayName: '', password: '', notes: '' })
-    setShowCreateAdmin(true)
-  }
-
   async function submitCreateAdmin(event) {
     event.preventDefault()
     setBusyKey('grant-admin')
@@ -121,7 +136,8 @@ export function UsersTab({
         notes: createAdminForm.notes.trim() || null,
       })
       onNotify('success', `Created admin ${created.loginId}.`)
-      setShowCreateAdmin(false)
+      setCreateAdminForm({ loginId: '', displayName: '', password: '', notes: '' })
+      closeCreateAdminModal()
       await onRefreshAll()
     } catch (err) {
       onNotify('error', err.message)
@@ -167,26 +183,125 @@ export function UsersTab({
 
   return (
     <>
+      {access.superAdmin ? (
+        <div className="adm-card is-admin-featured">
+          {busyKey.startsWith('admin-') && (
+            <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
+          )}
+          <div className="adm-card-header">
+            <div className="adm-title-wrap">
+              <span className="adm-head-icon tone-purple" aria-hidden="true"><Icon name="shieldCheck" /></span>
+              <div>
+                <h3 className="adm-title">Admin Operators ({managedAdmins.length})</h3>
+                <span className="adm-muted">
+                  Add delegated Admin logins for /e-apple, revoke access, or reset operator passwords.
+                </span>
+              </div>
+            </div>
+            <button type="button" className="adm-btn adm-btn-primary" onClick={openCreateAdminModal}>
+              + Create Admin
+            </button>
+          </div>
+          <div className="adm-table-wrap">
+            <table className="adm-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Assigned By</th>
+                  <th>Last Login</th>
+                  <th>Notes</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {managedAdmins.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="adm-muted">
+                      No delegated admins created yet. Click &ldquo;+ Create Admin&rdquo; to add one.
+                    </td>
+                  </tr>
+                ) : (
+                  managedAdmins.map((a) => (
+                    <tr key={a.id} className={busyKey === 'admin-' + a.id ? 'adm-row-updating' : ''}>
+                      <td>
+                        <div><strong>{a.displayName}</strong></div>
+                        <div className="adm-mono adm-muted">{a.loginId}</div>
+                      </td>
+                      <td className="adm-muted">{a.assignedByName || '-'}</td>
+                      <td className="adm-muted">
+                        {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString() : 'Never'}
+                      </td>
+                      <td className="adm-muted">{a.notes || '-'}</td>
+                      <td>
+                        <span className={`adm-badge ${a.active ? 'adm-badge-green' : 'adm-badge-gray'}`}>
+                          {a.active ? 'ACTIVE' : 'REVOKED'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="adm-row" style={{ gap: 6 }}>
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn-sm"
+                            onClick={() => {
+                              setPasswordTarget(a)
+                              setNextAdminPassword('')
+                              setShowResetPassword(false)
+                            }}
+                          >
+                            Reset Password
+                          </button>
+                          <button
+                            type="button"
+                            className={`adm-btn adm-btn-sm ${a.active ? 'adm-btn-danger' : 'adm-btn-success'}`}
+                            disabled={busyKey === 'admin-' + a.id}
+                            onClick={() => handleAdminToggle(a)}
+                          >
+                            {busyKey === 'admin-' + a.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
+                            {busyKey === 'admin-' + a.id ? 'Updating...' : a.active ? 'Revoke' : 'Restore'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="adm-alert adm-alert-info" role="note">
+          <span>
+            <strong>Admin Operator Management:</strong> You are signed in as a standard Admin. Only the Super Admin configured via server environment can view or create additional Admin accounts.
+          </span>
+        </div>
+      )}
+
       <div className="adm-card">
         {(busyKey === 'search' || busyKey.startsWith('acct-')) && (
           <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
         )}
         <div className="adm-card-header">
-          <h3 className="adm-title">Users ({users.length})</h3>
+          <div className="adm-title-wrap">
+            <span className="adm-head-icon" aria-hidden="true"><Icon name="users" /></span>
+            <h3 className="adm-title">Campus Users ({users.length})</h3>
+          </div>
           <div className="adm-row">
-            <input
-              className="adm-input"
-              style={{ width: 240 }}
-              placeholder="Search email, name, roll, reg no, dept..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') applySearch()
-              }}
-            />
+            <div className="adm-input-wrap" style={{ width: 250 }}>
+              <span className="adm-input-icon" aria-hidden="true"><Icon name="search" /></span>
+              <input
+                className="adm-input has-icon"
+                placeholder="Search email, name, roll, reg no..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') applySearch()
+                }}
+              />
+            </div>
             <select
               className="adm-select"
-              style={{ width: 160 }}
+              style={{ width: 165 }}
               value={roleFilter}
               onChange={(e) => {
                 const next = e.target.value
@@ -340,83 +455,6 @@ export function UsersTab({
         </div>
       </div>
 
-      {access.superAdmin && (
-        <div className="adm-card">
-          {busyKey.startsWith('admin-') && (
-            <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
-          )}
-          <div className="adm-card-header">
-            <h3 className="adm-title">Admins ({managedAdmins.length})</h3>
-            <button type="button" className="adm-btn adm-btn-primary" onClick={openCreateAdminModal}>
-              + Create Admin
-            </button>
-          </div>
-          <div className="adm-table-wrap">
-            <table className="adm-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Assigned By</th>
-                  <th>Last Login</th>
-                  <th>Notes</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {managedAdmins.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="adm-muted">No admins created yet.</td>
-                  </tr>
-                ) : (
-                  managedAdmins.map((a) => (
-                    <tr key={a.id} className={busyKey === 'admin-' + a.id ? 'adm-row-updating' : ''}>
-                      <td>
-                        <div><strong>{a.displayName}</strong></div>
-                        <div className="adm-mono adm-muted">{a.loginId}</div>
-                      </td>
-                      <td className="adm-muted">{a.assignedByName || '-'}</td>
-                      <td className="adm-muted">
-                        {a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString() : 'Never'}
-                      </td>
-                      <td className="adm-muted">{a.notes || '-'}</td>
-                      <td>
-                        <span className={`adm-badge ${a.active ? 'adm-badge-green' : 'adm-badge-gray'}`}>
-                          {a.active ? 'ACTIVE' : 'REVOKED'}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="adm-row" style={{ gap: 6 }}>
-                          <button
-                            type="button"
-                            className="adm-btn adm-btn-sm"
-                            onClick={() => {
-                              setPasswordTarget(a)
-                              setNextAdminPassword('')
-                            }}
-                          >
-                            Reset Password
-                          </button>
-                          <button
-                            type="button"
-                            className={`adm-btn adm-btn-sm ${a.active ? 'adm-btn-danger' : 'adm-btn-success'}`}
-                            disabled={busyKey === 'admin-' + a.id}
-                            onClick={() => handleAdminToggle(a)}
-                          >
-                            {busyKey === 'admin-' + a.id && <span className="adm-spinner is-sm" aria-hidden="true" />}
-                            {busyKey === 'admin-' + a.id ? 'Updating...' : a.active ? 'Revoke' : 'Restore'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
       {facultyTarget && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal">
@@ -424,7 +462,10 @@ export function UsersTab({
               <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
             )}
             <div className="adm-card-header">
-              <h3 className="adm-title">Assign Faculty Role</h3>
+              <div className="adm-title-wrap">
+                <span className="adm-head-icon" aria-hidden="true"><Icon name="shieldCheck" /></span>
+                <h3 className="adm-title">Assign Faculty Role</h3>
+              </div>
               <button type="button" className="adm-btn adm-btn-sm" onClick={() => setFacultyTarget(null)}>
                 Close
               </button>
@@ -480,62 +521,86 @@ export function UsersTab({
         </div>
       )}
 
-      {showCreateAdmin && (
+      {isCreateAdminOpen && (
         <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
           <div className="adm-modal">
             {busyKey === 'grant-admin' && (
               <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
             )}
             <div className="adm-card-header">
-              <h3 className="adm-title">Create Admin</h3>
-              <button type="button" className="adm-btn adm-btn-sm" onClick={() => setShowCreateAdmin(false)}>
+              <div className="adm-title-wrap">
+                <span className="adm-head-icon tone-purple" aria-hidden="true"><Icon name="shieldCheck" /></span>
+                <div>
+                  <h3 className="adm-title">Create New Admin</h3>
+                  <span className="adm-muted">Signs in at /e-apple with these operator credentials.</span>
+                </div>
+              </div>
+              <button type="button" className="adm-btn adm-btn-sm" onClick={closeCreateAdminModal}>
                 Close
               </button>
             </div>
-            <form onSubmit={submitCreateAdmin} className="adm-field" style={{ gap: 10 }}>
+            <form onSubmit={submitCreateAdmin} className="adm-field" style={{ gap: 11 }}>
               <div className="adm-field">
                 <label>Login ID</label>
-                <input
-                  className="adm-input"
-                  required
-                  placeholder="registrar@college.edu"
-                  value={createAdminForm.loginId}
-                  onChange={(e) => setCreateAdminForm({ ...createAdminForm, loginId: e.target.value })}
-                />
+                <div className="adm-input-wrap">
+                  <span className="adm-input-icon" aria-hidden="true"><Icon name="mail" /></span>
+                  <input
+                    className="adm-input has-icon"
+                    required
+                    placeholder="registrar@college.edu"
+                    value={createAdminForm.loginId}
+                    onChange={(e) => setCreateAdminForm({ ...createAdminForm, loginId: e.target.value })}
+                  />
+                </div>
               </div>
               <div className="adm-field">
-                <label>Name</label>
-                <input
-                  className="adm-input"
-                  required
-                  placeholder="Academic Incharge"
-                  value={createAdminForm.displayName}
-                  onChange={(e) => setCreateAdminForm({ ...createAdminForm, displayName: e.target.value })}
-                />
+                <label>Full Name</label>
+                <div className="adm-input-wrap">
+                  <span className="adm-input-icon" aria-hidden="true"><Icon name="user" /></span>
+                  <input
+                    className="adm-input has-icon"
+                    required
+                    placeholder="Academic Incharge"
+                    value={createAdminForm.displayName}
+                    onChange={(e) => setCreateAdminForm({ ...createAdminForm, displayName: e.target.value })}
+                  />
+                </div>
               </div>
               <div className="adm-field">
                 <label>Password (min 8 characters)</label>
-                <input
-                  className="adm-input"
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={128}
-                  value={createAdminForm.password}
-                  onChange={(e) => setCreateAdminForm({ ...createAdminForm, password: e.target.value })}
-                />
+                <div className="adm-input-wrap">
+                  <span className="adm-input-icon" aria-hidden="true"><Icon name="lock" /></span>
+                  <input
+                    className="adm-input has-icon has-eye"
+                    type={showCreatePassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    placeholder="At least 8 characters"
+                    value={createAdminForm.password}
+                    onChange={(e) => setCreateAdminForm({ ...createAdminForm, password: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="adm-eye-btn"
+                    onClick={() => setShowCreatePassword((prev) => !prev)}
+                    aria-label={showCreatePassword ? 'Hide password' : 'Show password'}
+                  >
+                    <Icon name={showCreatePassword ? 'eyeOff' : 'eye'} />
+                  </button>
+                </div>
               </div>
               <div className="adm-field">
                 <label>Notes (optional)</label>
                 <input
                   className="adm-input"
-                  placeholder="Faculty in-charge"
+                  placeholder="Department or exam cell lead"
                   value={createAdminForm.notes}
                   onChange={(e) => setCreateAdminForm({ ...createAdminForm, notes: e.target.value })}
                 />
               </div>
               <div className="adm-row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
-                <button type="button" className="adm-btn" onClick={() => setShowCreateAdmin(false)}>
+                <button type="button" className="adm-btn" onClick={closeCreateAdminModal}>
                   Cancel
                 </button>
                 <button type="submit" className="adm-btn adm-btn-primary" disabled={busyKey === 'grant-admin'}>
@@ -555,7 +620,10 @@ export function UsersTab({
               <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
             )}
             <div className="adm-card-header">
-              <h3 className="adm-title">Reset Password</h3>
+              <div className="adm-title-wrap">
+                <span className="adm-head-icon tone-amber" aria-hidden="true"><Icon name="lock" /></span>
+                <h3 className="adm-title">Reset Password</h3>
+              </div>
               <button type="button" className="adm-btn adm-btn-sm" onClick={() => setPasswordTarget(null)}>
                 Close
               </button>
@@ -566,15 +634,26 @@ export function UsersTab({
             <form onSubmit={submitResetPassword} className="adm-field" style={{ gap: 10 }}>
               <div className="adm-field">
                 <label>New Password (min 8 characters)</label>
-                <input
-                  className="adm-input"
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={128}
-                  value={nextAdminPassword}
-                  onChange={(e) => setNextAdminPassword(e.target.value)}
-                />
+                <div className="adm-input-wrap">
+                  <span className="adm-input-icon" aria-hidden="true"><Icon name="lock" /></span>
+                  <input
+                    className="adm-input has-icon has-eye"
+                    type={showResetPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    value={nextAdminPassword}
+                    onChange={(e) => setNextAdminPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="adm-eye-btn"
+                    onClick={() => setShowResetPassword((prev) => !prev)}
+                    aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                  >
+                    <Icon name={showResetPassword ? 'eyeOff' : 'eye'} />
+                  </button>
+                </div>
               </div>
               <div className="adm-row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
                 <button type="button" className="adm-btn" onClick={() => setPasswordTarget(null)}>

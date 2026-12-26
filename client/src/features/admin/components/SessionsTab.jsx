@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from '../../../components/Icon'
 import { formatClassOptionLabel } from '../../home/utils/campusFormat'
 import { downloadAttendanceCsv, listAttendanceSessions } from '../services/adminApi'
 
@@ -53,11 +54,14 @@ export function SessionsTab({
       <div className="adm-card">
         {busy && <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>}
         <div className="adm-card-header">
-          <div>
-            <h3 className="adm-title">Attendance Sessions & Excel/CSV Export ({sessions.length})</h3>
-            <span className="adm-muted">
-              Filter live/past sessions across classes and export Excel-compatible reports labeled Normal (Regular) vs Extra.
-            </span>
+          <div className="adm-title-wrap">
+            <span className="adm-head-icon" aria-hidden="true"><Icon name="clipboard" /></span>
+            <div>
+              <h3 className="adm-title">Attendance Sessions & Excel/CSV Export ({sessions.length})</h3>
+              <span className="adm-muted">
+                Filter live/past sessions across classes and export Excel-compatible reports labeled Normal (Regular) vs Extra.
+              </span>
+            </div>
           </div>
           <button
             type="button"
@@ -65,7 +69,7 @@ export function SessionsTab({
             disabled={busy === 'export'}
             onClick={handleExportCsv}
           >
-            {busy === 'export' && <span className="adm-spinner is-sm" aria-hidden="true" />}
+            {busy === 'export' ? <span className="adm-spinner is-sm" aria-hidden="true" /> : <Icon name="download" />}
             {busy === 'export' ? 'Exporting...' : 'Download Excel CSV'}
           </button>
         </div>
@@ -213,7 +217,10 @@ export function SessionsTab({
 
       <div className="adm-card">
         <div className="adm-card-header">
-          <h3 className="adm-title">Active Class Offerings ({classes.length})</h3>
+          <div className="adm-title-wrap">
+            <span className="adm-head-icon tone-purple" aria-hidden="true"><Icon name="book" /></span>
+            <h3 className="adm-title">Active Class Offerings ({classes.length})</h3>
+          </div>
         </div>
         <div className="adm-table-wrap">
           <table className="adm-table">

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from '../../../components/Icon'
 import {
   createAcademicYear,
   createDepartment,
@@ -169,7 +170,10 @@ export function AcademicsTab({
           <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
         )}
         <div className="adm-card-header">
-          <h3 className="adm-title">Departments ({departments.length})</h3>
+          <div className="adm-title-wrap">
+            <span className="adm-head-icon" aria-hidden="true"><Icon name="building" /></span>
+            <h3 className="adm-title">Departments ({departments.length})</h3>
+          </div>
         </div>
         <form onSubmit={handleCreateDept} className="adm-form-grid" style={{ marginBottom: 14 }}>
           <div className="adm-field">
@@ -262,7 +266,10 @@ export function AcademicsTab({
             <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
           )}
           <div className="adm-card-header">
-            <h3 className="adm-title">Academic Years ({academicYears.length})</h3>
+            <div className="adm-title-wrap">
+              <span className="adm-head-icon tone-purple" aria-hidden="true"><Icon name="calendar" /></span>
+              <h3 className="adm-title">Academic Years ({academicYears.length})</h3>
+            </div>
           </div>
           <form onSubmit={handleCreateYear} className="adm-form-grid" style={{ marginBottom: 14 }}>
             <div className="adm-field">
@@ -371,7 +378,10 @@ export function AcademicsTab({
             <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
           )}
           <div className="adm-card-header">
-            <h3 className="adm-title">Semesters ({semesters.length})</h3>
+            <div className="adm-title-wrap">
+              <span className="adm-head-icon tone-green" aria-hidden="true"><Icon name="layers" /></span>
+              <h3 className="adm-title">Semesters ({semesters.length})</h3>
+            </div>
           </div>
           <form onSubmit={handleCreateSemester} className="adm-form-grid" style={{ marginBottom: 14 }}>
             <div className="adm-field">

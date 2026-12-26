@@ -23,59 +23,47 @@ export function AdminLoginScreen({ onLogin }) {
   }
 
   return (
-    <div className="adm-login-wrap">
-      <div className="adm-login-card">
-        {busy && <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>}
-        <h2 style={{ margin: '0 0 14px', fontSize: 18 }}>e-Campus Admin</h2>
+    <div className="adm-bare-login-wrap">
+      <form onSubmit={handleSubmit} className="adm-bare-login">
+        <div className="adm-bare-field">
+          <label htmlFor="login-username">Username</label>
+          <input
+            id="login-username"
+            className="adm-bare-input"
+            type="text"
+            required
+            autoComplete="username"
+            placeholder="Username"
+            value={loginId}
+            onChange={(e) => setLoginId(e.target.value)}
+          />
+        </div>
+
+        <div className="adm-bare-field">
+          <label htmlFor="login-password">Password</label>
+          <input
+            id="login-password"
+            className="adm-bare-input"
+            type="password"
+            required
+            autoComplete="current-password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
 
         {error && (
-          <div className="adm-alert adm-alert-error" role="alert">
+          <div className="adm-alert adm-alert-error" style={{ marginBottom: 0 }} role="alert">
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="adm-field" style={{ gap: 12 }}>
-          <div className="adm-field">
-            <label htmlFor="adm-login-id">Login ID</label>
-            <input
-              id="adm-login-id"
-              className="adm-input"
-              type="text"
-              required
-              autoComplete="username"
-              placeholder="admin@example.com"
-              value={loginId}
-              onChange={(e) => setLoginId(e.target.value)}
-            />
-          </div>
-
-          <div className="adm-field">
-            <label htmlFor="adm-password">Password</label>
-            <input
-              id="adm-password"
-              className="adm-input"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-
-          <button className="adm-btn adm-btn-primary" type="submit" disabled={busy}>
-            {busy && <span className="adm-spinner" aria-hidden="true" />}
-            {busy ? 'Signing in...' : 'Sign In'}
-          </button>
-        </form>
-
-        <div style={{ margin: '14px 0', borderTop: '1px solid #e2e8f0' }} />
-
-        <div className="adm-row" style={{ justifyContent: 'flex-end' }}>
-          <a href="/" className="adm-muted" style={{ textDecoration: 'underline' }}>
-            Back to e-Campus
-          </a>
-        </div>
-      </div>
+        <button className="adm-bare-btn" type="submit" disabled={busy}>
+          {busy && <span className="adm-spinner is-sm" aria-hidden="true" />}
+          <span>{busy ? 'Logging in...' : 'Login'}</span>
+        </button>
+      </form>
     </div>
   )
 }

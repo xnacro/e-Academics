@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Icon } from '../../../components/Icon'
 import {
   getStudentVerificationLogs,
   toggleFacultyStatus,
@@ -156,9 +157,12 @@ export function PeopleTab({
           <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
         )}
         <div className="adm-card-header">
-          <div>
-            <h3 className="adm-title">Faculty Members & Requests ({filteredFaculty.length})</h3>
-            <span className="adm-muted">Approve self-submitted faculty requests or assign faculty directly in Users & Roles.</span>
+          <div className="adm-title-wrap">
+            <span className="adm-head-icon tone-amber" aria-hidden="true"><Icon name="shieldCheck" /></span>
+            <div>
+              <h3 className="adm-title">Faculty Members & Requests ({filteredFaculty.length})</h3>
+              <span className="adm-muted">Approve self-submitted faculty requests or assign faculty directly in Users & Roles.</span>
+            </div>
           </div>
           <div className="adm-row">
             <select
@@ -285,7 +289,8 @@ export function PeopleTab({
           <div className="adm-async-track" aria-hidden="true"><span className="adm-async-bar" /></div>
         )}
         <div className="adm-card-header">
-          <div>
+          <div className="adm-title-wrap">
+            <span className="adm-head-icon tone-green" aria-hidden="true"><Icon name="cap" /></span>
             <h3 className="adm-title">Students, Verification & CR Permissions ({filteredStudents.length})</h3>
           </div>
           <div className="adm-row">
@@ -550,9 +555,10 @@ export function PeopleTab({
               </button>
             </div>
             {logsModal.loading ? (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 0' }}>
-                <span className="adm-spinner" style={{ color: '#2563eb' }} aria-hidden="true" />
-                <span className="adm-muted">Loading verification history...</span>
+              <div className="adm-skel-rows" role="status" aria-label="Loading verification history">
+                <span className="adm-skel-row" />
+                <span className="adm-skel-row" />
+                <span className="adm-skel-row" />
               </div>
             ) : (
               <div className="adm-table-wrap">
